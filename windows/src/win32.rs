@@ -558,7 +558,7 @@ impl Win32Plat {
             let win_h = frame.bottom - frame.top;
             let x = ((screen_w - win_w) / 2).max(0);
             let y = ((screen_h - win_h) / 2).max(0);
-            let title = wide("Sidera 设置");
+            let title = wide("Sidera · 偏好设置");
             let hwnd = CreateWindowExW(0, class_name.as_ptr(), title.as_ptr(),
                 WS_OVERLAPPEDWINDOW | WS_VISIBLE, x, y, win_w, win_h,
                 null_mut(), null_mut(), hinstance, null());
