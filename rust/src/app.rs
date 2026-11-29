@@ -225,6 +225,9 @@ pub struct App {
     pub(crate) scroll_rail: crate::document_scroll::Rail,
     pub(crate) screenshot_feedback: crate::toolbar::ScreenshotFeedback,
     pub(crate) presentation_fade: crate::toolbar::PresentationFade,
+    /// Main-thread deadline for the keyboard fallback when the add-in is too old
+    /// to handle the targeted EXIT command.
+    pub(crate) wps_exit_deadline: i64,
     pub theme: crate::ui_theme::Theme,
 
     // 平台
@@ -387,6 +390,7 @@ impl App {
             scroll_rail: Default::default(),
             screenshot_feedback: Default::default(),
             presentation_fade: Default::default(),
+            wps_exit_deadline: 0,
             theme: crate::ui_theme::Theme::default(),
             hotkey_ok: false,
             wps_fullscreen: false,
@@ -457,16 +461,18 @@ impl App {
 
     // ---- 侧边栏尺寸 ----
     pub fn sb_width(&self) -> i32 {
-        ((SB_BASE_W * self.sb_scale) as i32).max(56)
+        // Floors match the smallest slider step (0.5) so the rail, buttons and
+        // icons keep shrinking together instead of only the icons.
+        ((SB_BASE_W * self.sb_scale) as i32).max(28)
     }
     pub fn sb_btn(&self) -> i32 {
         sidebar_button_size(self.sb_scale)
     }
     pub fn sb_icon(&self) -> i32 {
-        ((SB_BASE_ICON * self.sb_scale).round() as i32).max(24)
+        ((SB_BASE_ICON * self.sb_scale).round() as i32).max(15)
     }
     pub fn sb_dot(&self) -> i32 {
-        (SB_BASE_DOT * self.sb_scale) as i32
+        ((SB_BASE_DOT * self.sb_scale) as i32).max(10)
     }
     pub fn sb_height(&self) -> i32 {
         let base = sb_compact_height_of(self.sb_scale) + self.drawing_tools_height()
@@ -1065,7 +1071,7 @@ impl App {
 
 fn sidebar_button_size(scale: f64) -> i32 {
     // Two additional logical pixels on either side of the face belong to its target.
-    (SB_BASE_BTN * scale).round().max(44.0) as i32
+    (SB_BASE_BTN * scale).round().max(22.0) as i32
 }
 
 pub fn sb_height_of(scale: f64) -> i32 {
@@ -1183,7 +1189,7 @@ fn parse_settings(app: &mut App, content: &str) {
             }
             "sbScale" => {
                 if let Ok(f) = v.parse::<f64>() {
-                    if f.is_finite() { app.sb_scale = f.clamp(0.6, 1.4); }
+                    if f.is_finite() { app.sb_scale = f.clamp(0.5, 1.4); }
                 }
             }
             "sidebarAlpha" => {

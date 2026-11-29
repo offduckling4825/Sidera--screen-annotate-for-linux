@@ -78,7 +78,8 @@ pub struct WpsShared {
     pub sse_clients: usize,
     pub ws_clients: usize,
     pub negative_since: i64,
-    pub queue: VecDeque<(i64, String)>,
+    /// (enqueue time, target add-in sid, command)
+    pub queue: VecDeque<(i64, Option<String>, String)>,
     pub command_failed_until: i64,
     pub command_not_before: i64,
     pub thumb_ok: i64,
@@ -761,8 +762,8 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
                 *attempts
             };
             if attempts <= 2 {
-                if !s.queue.iter().any(|(_, queued)| queued == &cmd) {
-                    s.queue.push_back((now_ms(), cmd.clone()));
+                if !s.queue.iter().any(|(_, _, queued)| queued == &cmd) {
+                    s.queue.push_back((now_ms(), None, cmd.clone()));
                 }
                 s.command_not_before = now_ms() + 120;
                 wps_log(&format!("重试指令 {}（第 {} 次）", cmd, attempts));
@@ -803,7 +804,9 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
     {
         let source = s.sources.entry(sid.clone()).or_default();
         source.seen = now;
-        if pos > 0 { source.pos = pos; }
+        // Keep the latest reported position, including -1: staleness checks must
+        // distinguish "still presenting" from "still polling but already ended".
+        source.pos = pos;
         if slide_event && pos > 0 { source.passive = false; }
     }
     if pos > 0 {
@@ -830,8 +833,17 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
             return;
         }
     } else if !s.primary.is_empty() && sid != s.primary {
-        if let Some(source) = s.sources.get_mut(&sid) { source.passive = true; }
-        return;
+        // A duplicate window ending its own show must not tear down the active
+        // one, but once the tracked window stops reporting there is nothing
+        // left to protect: accept the end so the toolbar cannot stay stuck on
+        // "结束放映" while no window is presenting.
+        let primary_fresh = s.sources.get(&s.primary)
+            .is_some_and(|source| source.pos > 0 && now - source.seen <= 6000);
+        if primary_fresh {
+            if let Some(source) = s.sources.get_mut(&sid) { source.passive = true; }
+            return;
+        }
+        s.primary.clear();
     }
     s.sources.retain(|key, source| key == &sid || now - source.seen <= 15_000);
     if s.events.len() >= 64 { s.events.drain(..32); }
@@ -855,7 +867,7 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
             s.can_jump = extract_num(line, "jump=") == 1 && s.deck_epoch > 0 && page > 0 && total >= page;
         }
         let (can_jump, epoch) = (s.can_jump, s.deck_epoch);
-        s.queue.retain(|(_, cmd)| !cmd.starts_with("GOTO ") || (can_jump && jump_command(cmd).is_some_and(|(_, id)| id == epoch)));
+        s.queue.retain(|(_, _, cmd)| !cmd.starts_with("GOTO ") || (can_jump && jump_command(cmd).is_some_and(|(_, id)| id == epoch)));
     } else if !s.test_mode {
         // Default mode: only API paging and page/animation position.
         s.can_start = false;
@@ -864,7 +876,7 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
         s.deck_epoch = -1;
         s.can_jump = false;
         let (can_jump, epoch) = (s.can_jump, s.deck_epoch);
-        s.queue.retain(|(_, cmd)| !cmd.starts_with("GOTO ") || (can_jump && jump_command(cmd).is_some_and(|(_, id)| id == epoch)));
+        s.queue.retain(|(_, _, cmd)| !cmd.starts_with("GOTO ") || (can_jump && jump_command(cmd).is_some_and(|(_, id)| id == epoch)));
     }
     if name == "SlideShowEnd" || (name == "SlideShowState" && pos < 1) {
         if transient_negative {
@@ -890,7 +902,7 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
         }
         if name == "SlideShowEnd" { s.can_start = false; s.start_pending_until = 0; s.can_jump = false; }
         let (can_start, can_jump) = (s.can_start, s.can_jump);
-        s.queue.retain(|(_, cmd)| (can_start && cmd == "START") || (can_jump && cmd.starts_with("GOTO ")));
+        s.queue.retain(|(_, _, cmd)| (can_start && cmd == "START") || (can_jump && cmd.starts_with("GOTO ")));
         return;
     }
     if pos < 1 { return; }
@@ -898,7 +910,7 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
     if pos != s.real_pos || changed_deck {
         s.can_start = false;
         s.start_pending_until = 0;
-        s.queue.retain(|(_, cmd)| cmd != "START");
+        s.queue.retain(|(_, _, cmd)| cmd != "START");
         if s.real_pos < 1 || changed_deck {
             if changed_deck { s.queue.clear(); }
             s.events.push(WpsEvent::SlideshowBegin(pos));
@@ -928,29 +940,50 @@ fn jump_command(cmd: &str) -> Option<(i32, i32)> {
     (page > 0 && epoch > 0 && words.next().is_none()).then_some((page, epoch))
 }
 
-fn take_command(s: &mut WpsShared) -> Option<String> {
+fn take_command(s: &mut WpsShared, requester: Option<&str>) -> Option<String> {
     if now_ms() < s.command_not_before { return None; }
-    s.queue.retain(|(created, _)| now_ms() - created <= 1500);
+    s.queue.retain(|(created, _, _)| now_ms() - created <= 1500);
     let playing = s.real_pos > 0;
     let can_start = s.can_start;
     let (can_jump, epoch, total) = (s.can_jump, s.deck_epoch, s.page_total);
     if s.whiteboard {
         s.queue.clear();
     } else {
-        s.queue.retain(|(_, cmd)| {
+        s.queue.retain(|(_, _, cmd)| {
             if let Some((page, id)) = jump_command(cmd) { can_jump && epoch == id && page <= total }
             else if cmd == "START" { can_start && !playing } else { playing }
         });
     }
-    s.queue.pop_front().map(|(_, cmd)| cmd)
+    // A command aimed at one add-in session must never be taken by a duplicate
+    // or read-only window: that window cannot end a show it is not presenting.
+    let index = s.queue.iter().position(|(_, target, _)| {
+        target.as_deref().is_none_or(|target| requester == Some(target))
+    })?;
+    s.queue.remove(index).map(|(_, _, cmd)| cmd)
 }
 
-fn take_poll_command(shared: &Arc<Mutex<WpsShared>>) -> Option<String> {
+fn take_poll_command(shared: &Arc<Mutex<WpsShared>>, sid: Option<&str>) -> Option<String> {
     let mut s = shared.lock().unwrap();
     if !s.connected { wps_log("WPS 加载项已就绪"); }
     s.connected = true;
     s.last_seen = now_ms();
-    take_command(&mut s)
+    take_command(&mut s, sid)
+}
+
+/// Session id carried by `EVENT` / `push` / `poll`. Older add-ins omit it.
+fn query_sid(query: &str) -> Option<&str> {
+    query.split('&').find_map(|word| word.strip_prefix("sid="))
+        .filter(|id| !id.is_empty() && id.len() <= 64
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+}
+
+/// A WebSocket connection learns which add-in session it belongs to from the
+/// first state line it sends, so targeted commands reach the right window.
+fn event_sid(text: &str) -> Option<&str> {
+    if !text.starts_with("EVENT ") { return None; }
+    text.split_whitespace().find_map(|word| word.strip_prefix("sid="))
+        .filter(|id| !id.is_empty() && id.len() <= 64
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
 fn sse_headers(stream: &mut TcpStream) -> std::io::Result<()> {
@@ -1000,7 +1033,7 @@ fn handle_sse(stream: &mut TcpStream, shared: &Arc<Mutex<WpsShared>>, shutdown: 
             let mut s = shared.lock().unwrap();
             s.connected = true;
             s.last_seen = now_ms();
-            (s.test_mode, take_command(&mut s))
+            (s.test_mode, take_command(&mut s, None))
         };
         let mut wrote = false;
         if last_mode != Some(mode) {
@@ -1087,13 +1120,14 @@ fn handle_ws(stream: &mut TcpStream, shared: &Arc<Mutex<WpsShared>>, shutdown: &
     let mut last_state = Instant::now() - Duration::from_secs(10);
     let mut last_ping = Instant::now() - Duration::from_secs(10);
     let mut last_pong = Instant::now();
+    let mut conn_sid: Option<String> = None;
     'ws: loop {
         if shutdown.load(Ordering::Relaxed) { break; }
         let (mode, command) = {
             let mut s = shared.lock().unwrap();
             s.connected = true;
             s.last_seen = now_ms();
-            (s.test_mode, take_command(&mut s))
+            (s.test_mode, take_command(&mut s, conn_sid.as_deref()))
         };
         if last_mode != Some(mode) {
             if bridge_ws::write_text(stream, &format!("MODE {}", if mode { "full" } else { "default" })).is_err() { break; }
@@ -1116,6 +1150,7 @@ fn handle_ws(stream: &mut TcpStream, shared: &Arc<Mutex<WpsShared>>, shutdown: &
                 Ok(frame) => match frame.opcode {
                     0x1 => {
                         if let Ok(text) = std::str::from_utf8(&frame.payload) {
+                            if let Some(sid) = event_sid(text) { conn_sid = Some(sid.to_string()); }
                             handle_ws_text(shared, text);
                         }
                     }
@@ -1226,10 +1261,12 @@ fn handle_conn(stream: &mut TcpStream, shared: &Arc<Mutex<WpsShared>>, shutdown:
                 return;
             };
             handle_line(shared, &state);
+            // The add-in puts its session id inside `m`, not the query string.
+            let sid = query_sid(query).or_else(|| event_sid(&state));
             let wait = query.split('&').any(|part| part == "wait=1");
             let deadline = Instant::now() + Duration::from_millis(900);
             loop {
-                let cmd = take_poll_command(shared);
+                let cmd = take_poll_command(shared, sid);
                 if cmd.is_some() || !wait || Instant::now() >= deadline {
                     if let Some(c) = &cmd { wps_log(&format!("加载项取走 {}", c)); }
                     reply(stream, cmd.unwrap_or_default().as_bytes());
@@ -1341,17 +1378,33 @@ impl WpsBridge {
         let thumb = cmd.starts_with("THUMB ");
         if (!matches!(cmd, "START" | "NEXT" | "PREV" | "EXIT" | "CURSOR") && !thumb) || !s.connected
             || now_ms() - s.last_seen > 3000 || s.whiteboard
-            || (!s.test_mode && !matches!(cmd, "NEXT" | "PREV" | "CURSOR") && !thumb)
+            || (!s.test_mode && !matches!(cmd, "NEXT" | "PREV" | "CURSOR" | "EXIT") && !thumb)
             || (start && (!s.can_start || s.real_pos > 0 || now_ms() < s.start_pending_until))
             || (!start && s.real_pos < 1)
             || now_ms() < s.command_failed_until {
             return false;
         }
-        s.queue.retain(|(created, _)| now_ms() - created <= 1500);
+        s.queue.retain(|(created, _, _)| now_ms() - created <= 1500);
         if s.queue.len() >= 8 { return false; }
-        s.queue.push_back((now_ms(), cmd.to_string()));
+        s.queue.push_back((now_ms(), None, cmd.to_string()));
         if start { s.start_pending_until = now_ms() + 3000; }
         wps_log(&format!("入队指令 {}", cmd));
+        true
+    }
+
+    /// End the show in the window that actually reports it. A plain Esc goes to
+    /// whichever window has focus, which is the wrong one when the deck was
+    /// opened twice; a targeted EXIT is executed by the presenting add-in.
+    pub fn enqueue_exit(&self) -> bool {
+        let mut s = self.shared.lock().unwrap();
+        if !s.connected || now_ms() - s.last_seen > 3000 || s.whiteboard || s.real_pos < 1
+            || now_ms() < s.command_failed_until {
+            return false;
+        }
+        let target = (!s.primary.is_empty()).then(|| s.primary.clone());
+        s.queue.retain(|(_, _, cmd)| cmd != "EXIT");
+        s.queue.push_back((now_ms(), target, "EXIT".into()));
+        wps_log("入队指令 EXIT（定向到当前放映窗口）");
         true
     }
 
@@ -1369,9 +1422,9 @@ impl WpsBridge {
         }
         // Keep only the newest absolute destination; do not replay a trail of
         // intermediate selections after a slow or temporarily blocked poll.
-        s.queue.retain(|(created, cmd)| now_ms() - created <= 1500 && !cmd.starts_with("GOTO "));
+        s.queue.retain(|(created, _, cmd)| now_ms() - created <= 1500 && !cmd.starts_with("GOTO "));
         if s.queue.len() >= 8 { return false; }
-        s.queue.push_back((now_ms(), format!("GOTO {page} {epoch}")));
+        s.queue.push_back((now_ms(), None, format!("GOTO {page} {epoch}")));
         true
     }
 
@@ -1404,7 +1457,7 @@ impl WpsBridge {
             s.can_jump = false;
             s.deck_epoch = -1;
             s.can_start = false;
-            s.queue.retain(|(_, cmd)| matches!(cmd.as_str(), "NEXT" | "PREV"));
+            s.queue.retain(|(_, _, cmd)| matches!(cmd.as_str(), "NEXT" | "PREV"));
         }
     }
 
@@ -1427,6 +1480,26 @@ impl WpsBridge {
             wps_log("客户端离线（3s 无请求）");
             crate::diag_log::warn("WPS 加载项 3 秒无请求，判定离线");
             return true;
+        }
+        // The add-in keeps polling after a duplicate window is closed. Without
+        // this, a vanished presenting window leaves real_pos > 0 forever and the
+        // toolbar stays on "结束放映" with nothing to end. A window that is still
+        // reporting (even pos=-1 during a transition) is not gone, so the normal
+        // transient guard keeps its full 1.2 s.
+        if s.real_pos > 0 {
+            let now = now_ms();
+            let primary_gone = s.primary.is_empty()
+                || s.sources.get(&s.primary).is_none_or(|source| now - source.seen > 6000);
+            let fresh_positive = s.sources.values()
+                .any(|source| source.pos > 0 && now - source.seen <= 6000);
+            if primary_gone && !fresh_positive {
+                s.real_pos = -1;
+                s.primary.clear();
+                s.negative_since = 0;
+                s.events.push(WpsEvent::SlideshowEnd);
+                wps_log("放映窗口已停止上报，复位放映状态");
+                return true;
+            }
         }
         false
     }
@@ -1470,6 +1543,74 @@ mod tests {
         let state = shared.lock().unwrap();
         assert_eq!(state.real_pos, -1);
         assert!(state.events.iter().all(|event| !matches!(event, WpsEvent::SlideshowBegin(_))));
+    }
+
+    #[test]
+    fn targeted_exit_only_reaches_the_presenting_window() {
+        let bridge = WpsBridge::from_listener(TcpListener::bind(("127.0.0.1", 0)).unwrap());
+        {
+            let mut s = bridge.shared.lock().unwrap();
+            s.connected = true; s.last_seen = now_ms(); s.test_mode = false;
+        }
+        handle_line(&bridge.shared, "EVENT SlideShowBegin pos=1 click=0 sid=first");
+        assert!(bridge.enqueue_exit());
+        // A duplicate window must not steal the exit before the presenting one.
+        let stolen = { let mut s = bridge.shared.lock().unwrap(); take_command(&mut s, Some("second")) };
+        assert!(stolen.is_none());
+        let delivered = { let mut s = bridge.shared.lock().unwrap(); take_command(&mut s, Some("first")) };
+        assert_eq!(delivered.as_deref(), Some("EXIT"));
+        assert!(bridge.shared.lock().unwrap().queue.is_empty());
+    }
+
+    #[test]
+    fn targeted_exit_reaches_the_polling_window_named_in_its_state() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let bridge = WpsBridge::from_listener(listener);
+        let first = "GET /poll?m=EVENT%20SlideShowState%20pos=1%20click=0%20sid=first HTTP/1.1\r\nHost: x\r\n\r\n";
+        let second = "GET /poll?m=EVENT%20SlideShowState%20pos=1%20click=0%20sid=second HTTP/1.1\r\nHost: x\r\n\r\n";
+        request(port, first);
+        assert!(bridge.enqueue_exit());
+        assert!(!request(port, second).contains("EXIT"),
+            "a duplicate window must not take the exit");
+        assert!(request(port, first).ends_with("EXIT"));
+    }
+
+    #[test]
+    fn stale_primary_lets_a_duplicate_report_the_end() {
+        let shared = Arc::new(Mutex::new(WpsShared::default()));
+        handle_line(&shared, "EVENT SlideShowBegin pos=1 click=0 sid=primary");
+        handle_line(&shared, "EVENT SlideShowState pos=3 click=0 sid=duplicate");
+        // While the tracked window is fresh, the duplicate cannot end the show.
+        handle_line(&shared, "EVENT SlideShowEnd pos=-1 click=-1 sid=duplicate");
+        assert_eq!(shared.lock().unwrap().real_pos, 1);
+        {
+            let mut s = shared.lock().unwrap();
+            s.sources.get_mut("primary").unwrap().seen = now_ms() - 7000;
+        }
+        handle_line(&shared, "EVENT SlideShowEnd pos=-1 click=-1 sid=duplicate");
+        let s = shared.lock().unwrap();
+        assert_eq!(s.real_pos, -1);
+        assert!(s.primary.is_empty());
+        assert!(s.events.iter().any(|event| matches!(event, WpsEvent::SlideshowEnd)));
+    }
+
+    #[test]
+    fn silent_presenting_window_does_not_leave_the_toolbar_stuck() {
+        let bridge = WpsBridge::from_listener(TcpListener::bind(("127.0.0.1", 0)).unwrap());
+        {
+            let mut s = bridge.shared.lock().unwrap();
+            s.connected = true; s.last_seen = now_ms();
+        }
+        handle_line(&bridge.shared, "EVENT SlideShowBegin pos=1 click=0 sid=gone");
+        {
+            let mut s = bridge.shared.lock().unwrap();
+            s.sources.get_mut("gone").unwrap().seen = now_ms() - 7000;
+        }
+        assert!(bridge.tick());
+        let s = bridge.shared.lock().unwrap();
+        assert_eq!(s.real_pos, -1);
+        assert!(s.events.iter().any(|event| matches!(event, WpsEvent::SlideshowEnd)));
     }
 
     #[cfg(unix)]
@@ -1520,7 +1661,7 @@ mod tests {
         assert!(!bridge.enqueue_jump(21, 90));
         assert!(!bridge.enqueue_jump(5, 89));
         assert_eq!(bridge.shared.lock().unwrap().queue.len(), 1);
-        assert_eq!(bridge.shared.lock().unwrap().queue[0].1, "GOTO 12 90");
+        assert_eq!(bridge.shared.lock().unwrap().queue[0].2, "GOTO 12 90");
         handle_line(&bridge.shared, "EVENT SlideShowState pos=-1 page=3 total=20 jump=1 deck=91");
         assert!(bridge.shared.lock().unwrap().queue.is_empty());
         assert!(!bridge.enqueue_jump(5, 90));
@@ -1661,7 +1802,7 @@ mod tests {
         {
             let state = bridge.shared.lock().unwrap();
             assert_eq!(state.command_failed_until, 0);
-            assert!(state.queue.iter().any(|(_, command)| command == "EXIT"));
+            assert!(state.queue.iter().any(|(_, _, command)| command == "EXIT"));
         }
         handle_line(&bridge.shared, "COMMAND_FAILED EXIT");
         handle_line(&bridge.shared, "COMMAND_FAILED EXIT");
@@ -1865,7 +2006,9 @@ mod tests {
         assert_eq!(bridge.page_progress(), (-1, -1));
         assert!(!bridge.start_available());
         assert!(!bridge.enqueue("START"));
-        assert!(!bridge.enqueue("EXIT"));
+        // EXIT is now allowed in default mode: the add-in ends the show in its
+        // own window instead of relying on the focused window's Esc.
+        assert!(bridge.enqueue("EXIT"));
         assert!(!bridge.enqueue_jump(5, 9));
         assert!(bridge.enqueue("NEXT"));
         assert!(bridge.enqueue("PREV"));

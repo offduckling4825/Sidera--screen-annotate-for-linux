@@ -770,7 +770,11 @@ fn external_navigation(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>, cmd: &st
                            wps.is_some_and(|w| w.ready()),
                            rt.backend.can_inject_keys_without_prompt()) {
         NavigationRoute::Wps => {
-            app.wps_navigation_ready = wps.is_some_and(|w| w.enqueue(cmd));
+            app.wps_navigation_ready = wps.is_some_and(|w| {
+                // Exit belongs to the window that reports the show; a duplicate
+                // or read-only window must not consume it first.
+                if cmd == "EXIT" { w.enqueue_exit() } else { w.enqueue(cmd) }
+            });
             if app.wps_navigation_ready {
                 app.drawing_tools.navigation_queued_at(Instant::now());
             }
@@ -951,6 +955,7 @@ fn presentation_action_for(
 
 fn finish_presentation(rt: &Rt, app: &mut App) {
     app.presentation_fade.reset();
+    app.wps_exit_deadline = 0;
     if !app.whiteboard { app.tool_selector.cancel_press(); }
     app.clear_slide_pages();
     app.wps_real_pos = -1;
@@ -999,8 +1004,15 @@ pub fn exit_presentation(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
         }
         ui::PresentationAction::End => {
             if app.wps_debug && !app.wps_test_mode {
+                // The add-in ends the show in its own window. Keyboard Esc only
+                // reaches the focused window, which may be a duplicate of the
+                // same deck or its editor while another window is presenting.
                 if wps.is_some_and(WpsBridge::showing) {
-                    rt.fake_key(Key::Escape);
+                    if wps.is_some_and(WpsBridge::enqueue_exit) {
+                        app.wps_exit_deadline = now_ms() + 1500;
+                    } else {
+                        rt.fake_key(Key::Escape);
+                    }
                 }
             } else {
                 external_navigation(rt, app, wps, "EXIT", Key::Escape);
@@ -3264,7 +3276,17 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
         }
     }
 
-
+    // The targeted EXIT is executed by the add-in. An older add-in ignores an
+    // unknown command silently, so fall back to the physical key once the
+    // deadline passes and the show is still running.
+    if app.wps_exit_deadline > 0 {
+        if !wps_bridge.is_some_and(|w| w.showing()) {
+            app.wps_exit_deadline = 0;
+        } else if now >= app.wps_exit_deadline {
+            app.wps_exit_deadline = 0;
+            rt.fake_key(Key::Escape);
+        }
+    }
 
     // Seewo Whiteboard 5: collapse the sidebar and keep it closed while the
     // whiteboard window is visible; restoring is deliberate and immediate.

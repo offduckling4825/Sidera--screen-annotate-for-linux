@@ -299,7 +299,7 @@ function bridgeCmd(cmd) {
     var jump = /^GOTO ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9})$/.exec(cmd)
     var thumb = /^THUMB ([1-9][0-9]{0,9}) (.+)$/.exec(cmd)
     if (!jump && !thumb && cmd !== 'START' && cmd !== 'NEXT' && cmd !== 'PREV' && cmd !== 'EXIT' && cmd !== 'CURSOR') return
-    if (!BRIDGE_FULL && cmd !== 'NEXT' && cmd !== 'PREV' && cmd !== 'CURSOR' && !thumb) return
+    if (!BRIDGE_FULL && cmd !== 'NEXT' && cmd !== 'PREV' && cmd !== 'CURSOR' && cmd !== 'EXIT' && !thumb) return
     try {
         var v = bridgeView()
         if (thumb) {

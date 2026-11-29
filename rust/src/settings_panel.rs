@@ -117,7 +117,7 @@ pub fn controls(app:&App)->Vec<(SetHit,R)> {
 pub fn sliders(app:&App)->Vec<SliderDef> {
     let values=match app.settings_ui.tab {
         Tab::Appearance=>vec![(SliderId::Alpha,2,30.0,255.0,app.sidebar_alpha as f32,1.0,false),
-            (SliderId::Scale,3,0.6,1.4,app.sb_scale as f32,0.01,true),
+            (SliderId::Scale,3,0.5,1.4,app.sb_scale as f32,0.01,true),
             (SliderId::Position,4,0.0,100.0,value_input::position(app),1.0,false)],
         Tab::General=>vec![(SliderId::StartupDelay,1,5.0,20.0,app.startup_delay as f32,1.0,false),
             (SliderId::AutoExpand,2,1.0,20.0,app.sidebar_expand_minutes as f32,1.0,false),

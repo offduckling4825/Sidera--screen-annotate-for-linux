@@ -325,9 +325,10 @@ fn esc_control_does_not_start_a_slideshow_from_a_background_wps_window() {
 }
 
 #[test]
-fn default_wps_mode_uses_shift_f5_to_start_and_escape_to_exit() {
+fn default_wps_mode_exits_through_the_add_in() {
     let (rt, mut app, keys) = fixture(false);
     app.wps_test_mode = false;
+    app.wps_debug = true;
     let bridge = WpsBridge::from_listener(std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap());
     {
         let mut s = bridge.shared.lock().unwrap();
@@ -340,7 +341,21 @@ fn default_wps_mode_uses_shift_f5_to_start_and_escape_to_exit() {
         s.real_pos = 3;
     }
     exit_presentation(&rt, &mut app, Some(&bridge));
-    assert_eq!(keys.get(), 2, "default exit must inject Escape");
+    assert_eq!(keys.get(), 1, "a linked show must end in the add-in, not via Esc");
+    assert!(app.wps_exit_deadline > 0);
+    let queued: Vec<String> = bridge.shared.lock().unwrap().queue.iter()
+        .map(|(_, _, cmd)| cmd.clone()).collect();
+    assert_eq!(queued, ["EXIT"]);
+
+    // An add-in that does not know EXIT leaves the show running; the deadline
+    // delivers one physical Esc so the button is never silently dead.
+    let mut ip = Ip::default();
+    let mut timers = Timers::new();
+    let update = WpsUpdate { connected: true, events: Vec::new() };
+    app.wps_exit_deadline = now_ms() - 1;
+    tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &update, &mut timers, false);
+    assert_eq!(keys.get(), 2, "the deadline must fall back to Escape");
+    assert_eq!(app.wps_exit_deadline, 0);
 }
 
 #[test]
@@ -357,7 +372,7 @@ fn linked_navigation_queues_wps_commands_and_waits_for_real_page_state() {
     exit_presentation(&rt, &mut app, Some(&bridge));
     assert_eq!(keys.get(), 0);
     assert_eq!(app.current_slide, 4);
-    assert_eq!(bridge.shared.lock().unwrap().queue.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(),
+    assert_eq!(bridge.shared.lock().unwrap().queue.iter().map(|(_, _, c)| c.as_str()).collect::<Vec<_>>(),
                ["NEXT", "PREV", "EXIT"]);
     bridge.shared.lock().unwrap().last_seen -= 4000;
     go_next(&rt, &mut app, Some(&bridge));
@@ -530,7 +545,7 @@ fn presentation_button_tracks_ready_showing_and_disconnected_states() {
     exit_presentation(&rt, &mut app, Some(&bridge));
     assert_eq!(keys.get(), 0);
     assert_eq!(bridge.shared.lock().unwrap().queue.len(), 1);
-    assert_eq!(bridge.shared.lock().unwrap().queue[0].1, "START");
+    assert_eq!(bridge.shared.lock().unwrap().queue[0].2, "START");
     {
         let mut s = bridge.shared.lock().unwrap(); s.can_start = false; s.real_pos = 1;
     }
@@ -593,7 +608,7 @@ fn toolbar_fade_only_runs_during_a_foreground_presentation() {
     app.presentation_fade.advance_at(true, Instant::now() - Duration::from_secs(7));
     let mut update = WpsUpdate { connected: true, events: vec![WpsEvent::RealPos(3)] };
     tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &update, &mut timers, false);
-    assert_eq!(app.presentation_fade.opacity(), 0.2, "a page change alone does not wake the rails");
+    assert_eq!(app.presentation_fade.opacity(), 115.0 / 255.0, "a page change alone does not wake the rails");
     update.events = vec![WpsEvent::SlideshowBegin(3)];
     tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &update, &mut timers, false);
     assert_eq!(app.presentation_fade.opacity(), 1.0, "a new show gets the full grace period");
@@ -607,11 +622,11 @@ fn toolbar_fade_keeps_touch_targets_and_executes_the_first_tap() {
         let now = Instant::now();
         tick_toolbar_fade(&rt, &mut app, &ip, true, now - Duration::from_secs(7));
         tick_toolbar_fade(&rt, &mut app, &ip, true, now);
-        assert_eq!(app.presentation_fade.opacity(), 0.2);
+        assert_eq!(app.presentation_fade.opacity(), 115.0 / 255.0);
         on_motion(&rt, &mut app, &mut ip, 650, 450);
         on_press(&rt, &mut app, &mut ip, None, 650, 450, 1);
         on_release(&rt, &mut app, &mut ip, None, 650, 450, 1);
-        assert_eq!(app.presentation_fade.opacity(), 0.2, "touching the slide should not wake the rails");
+        assert_eq!(app.presentation_fade.opacity(), 115.0 / 255.0, "touching the slide should not wake the rails");
         let control = ui::Control::Sidebar(Btn::Pen, right);
         let r = ui::control_rect(&app, control).unwrap();
         let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
@@ -645,7 +660,7 @@ fn toolbar_fade_composites_both_rails_over_the_ink_at_fractional_scale() {
     for (before, after) in normal.iter().zip(&faded) {
         assert!(before.pixels().iter().any(|p| p.alpha() == 255));
         assert!(before.pixels().iter().zip(after.pixels()).all(|(a,b)| {
-            let expected = (f32::from(a.alpha()) * 0.2).round() as u8;
+            let expected = (f32::from(a.alpha()) * 0.45).round() as u8;
             b.alpha().abs_diff(expected) <= 1
         }));
     }
@@ -1113,7 +1128,7 @@ fn page_wheel_keeps_editor_jumps_without_rendering_or_requesting_thumbnails() {
     commit_page_picker(&rt, &mut app, Some(&bridge));
     let state = bridge.shared.lock().unwrap();
     assert_eq!(state.queue.len(), 1);
-    assert_eq!(state.queue[0].1, "GOTO 8 10");
+    assert_eq!(state.queue[0].2, "GOTO 8 10");
 }
 
 #[test]
@@ -1239,7 +1254,7 @@ fn each_sidebar_key_keeps_a_distinct_48_by_48_touch_target() {
     app.wps_can_jump = true;
     app.wps_deck_epoch = 1;
     app.sb_y = 60;
-    for scale in [0.6, 1.0, 1.4] {
+    for scale in [0.5, 0.6, 1.0, 1.4] {
         app.sb_scale = scale;
         for open in [false, true] {
             app.drawing_tools.set_expanded(open);
@@ -1248,10 +1263,15 @@ fn each_sidebar_key_keeps_a_distinct_48_by_48_touch_target() {
                 let keys = ui::sidebar_buttons(&app, right).into_iter()
                     .map(|(button, r)| (ui::Control::Sidebar(button, right), r))
                     .chain([(ui::Control::PageCount(right), ui::sidebar_page_rect(&app, right))]);
+                // 48 px targets at the default size. On a deliberately small rail
+                // the target shrinks with the rail width and row pitch instead of
+                // spilling into the neighbour or the edge gutter.
+                let half_x = ((app.sb_width() / 2) - 4).clamp(1, 24);
+                let half_y = ((app.sb_btn() / 2) + 2).clamp(1, 24);
                 for (key, r) in keys {
                     let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
-                    for x in [cx - 24, cx + 23] {
-                        for y in [cy - 24, cy + 23] {
+                    for x in [cx - half_x, cx + half_x - 1] {
+                        for y in [cy - half_y, cy + half_y - 1] {
                             assert_eq!(ui::control_at(&app, x, y), Some(key), "{key:?} at scale {scale}");
                         }
                     }

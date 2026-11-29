@@ -10,7 +10,7 @@ const PAGE_CLOSE_DELAY: Duration = Duration::from_millis(650);
 
 const PRESENTATION_IDLE: Duration = Duration::from_secs(6);
 const FADE_DURATION: Duration = Duration::from_millis(300);
-const IDLE_ALPHA: u8 = 51; // 20% of the toolbar's normal opacity.
+const IDLE_ALPHA: u8 = 115; // 45%: still readable on a projected slide.
 
 #[derive(Default)]
 pub(crate) struct ScreenshotFeedback {
@@ -343,13 +343,13 @@ mod tests {
         assert!(!fade.advance_at(true, start + Duration::from_secs(6)));
         assert_eq!(fade.alpha, 255);
         assert!(fade.advance_at(true, start + Duration::from_millis(6150)));
-        assert_eq!(fade.alpha, 153);
+        assert_eq!(fade.alpha, 185);
         assert!(fade.reset());
         let again = start + Duration::from_secs(20);
         assert!(!fade.advance_at(true, again));
         assert!(!fade.advance_at(true, again + Duration::from_secs(6)));
         assert!(fade.advance_at(true, again + Duration::from_millis(6300)));
-        assert_eq!(fade.alpha, 51);
+        assert_eq!(fade.alpha, 115);
         assert!(!fade.advance_at(true, again + Duration::from_secs(300)));
         assert!(fade.advance_at(false, again + Duration::from_secs(301)));
         assert_eq!(fade.alpha, 255);

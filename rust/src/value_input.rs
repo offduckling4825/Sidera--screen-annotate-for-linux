@@ -24,7 +24,7 @@ pub fn spec(app: &App, target: Target) -> Spec {
             (title, lo, hi, digits, unit, value)
         }
         Setting(SliderId::Alpha)=>("工具栏不透明度",12.0,100.0,0,"%",app.sidebar_alpha as f32/255.0*100.0),
-        Setting(SliderId::Scale)=>("工具栏大小",60.0,140.0,0,"%",app.sb_scale as f32*100.0),
+        Setting(SliderId::Scale)=>("工具栏大小",50.0,140.0,0,"%",app.sb_scale as f32*100.0),
         Setting(SliderId::Position)=>("工具栏垂直位置",0.0,100.0,0,"%",position(app)),
         Setting(SliderId::StartupDelay)=>("自动启动延迟",5.0,20.0,0,"秒",app.startup_delay as f32),
         Setting(SliderId::AutoExpand)=>("自动展开时间",1.0,20.0,0,"分钟",app.sidebar_expand_minutes as f32),
