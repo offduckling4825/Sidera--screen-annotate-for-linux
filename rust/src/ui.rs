@@ -805,44 +805,78 @@ pub(crate) fn scroll_notice_rect(app: &App, right: bool) -> R {
 fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) {
     let r = scroll_track_rect(app, right);
     let badge = page_counter_face(app, sidebar_page_rect(app, right));
-    let (middle, travel, height) = scroll_thumb_geometry(app, right);
+    let (middle, _travel, _height) = scroll_thumb_geometry(app, right);
     let blend = app.scroll_rail.mix;
     let area = R { x: r.x.min(badge.x), w: r.w.max(badge.w), ..r };
     let palette = ctx.palette;
     let cx = (r.x + r.w / 2) as f32;
     let radius = ((r.w as f32) * 0.30).min(12.0);
-    draw_with_opacity(app, ctx, area, blend, |ctx| {
+    // Track, paging keys and end arrows stay put in both modes.
+    draw_with_opacity(app, ctx, area, 1.0, |ctx| {
         surface(ctx, r, radius, c(palette.surface), c(palette.control_border()));
         ctx.stroke_line((cx, (r.y + 11) as f32),(cx, (r.y + r.h - 11) as f32),alpha(palette.muted,84),1.4);
         for (y, sign) in [(r.y + 10, -1.0), (r.y + r.h - 10, 1.0)] {
             let y = y as f32;
             ctx.stroke_polyline(&[(cx-3.5,y),(cx,y+sign*3.0),(cx+3.5,y)],c(palette.muted),1.5,false);
         }
-    });
-    let interpolate = |a: i32,b: i32| (a as f32 + (b-a) as f32 * blend).round() as i32;
-    let width = interpolate(badge.w, r.w - 8);
-    let h = interpolate(badge.h, height);
-    let thumb = R { x: r.x + (r.w-width)/2, y: middle - h/2 + (app.scroll_rail.thumb * travel * blend).round() as i32, w: width, h };
-    draw_with_opacity(app, ctx, area, 1.0 - blend, |ctx| {
         let btn = app.sb_btn();
-        let shift = (blend * btn as f32 * 0.18).round() as i32;
-        draw_btn(app,fonts,ctx,Btn::Prev,right,R {y:r.y+shift,h:btn,..r});
-        draw_btn(app,fonts,ctx,Btn::Next,right,R {y:r.y+r.h-btn-shift,h:btn,..r});
-        let numbers = if app.sidebar_page_visible() { sidebar_page_numbers(app) } else { app.scroll_rail.last_page };
-        draw_page_face(app,fonts,ctx,right,thumb,numbers);
+        draw_btn(app,fonts,ctx,Btn::Prev,right,R {y:r.y,h:btn,..r});
+        draw_btn(app,fonts,ctx,Btn::Next,right,R {y:r.y+r.h-btn,h:btn,..r});
     });
+    // Non-presentation: a fixed vertical wheel. Only the grooves rotate, so the
+    // control reads as a scroll wheel instead of a thumb sliding along a rail.
     draw_with_opacity(app, ctx, area, blend, |ctx| {
+        let diameter = (r.w as f32 - 6.0).clamp(19.0, 46.0);
+        let height = (diameter * 2.00).min((r.h as f32 - 40.0).max(diameter));
+        let wheel = R {
+            x: (cx - diameter / 2.0).round() as i32,
+            y: middle - (height / 2.0).round() as i32,
+            w: diameter.round() as i32,
+            h: height.round() as i32,
+        };
         let held = app.scroll_rail.held == Some(right);
         let fill = if held { palette.accent_light } else { palette.paper };
         let border = if held { palette.accent } else { palette.control_border() };
-        surface(ctx,thumb,(h as f32*0.36).min(8.0),c(fill),c(border));
-        let cy = (thumb.y + thumb.h/2) as f32;
+        // Capsule: a wheel seen from the side, not a slider thumb.
+        surface(ctx, wheel, diameter / 2.0, c(fill), c(border));
+        let cy = (wheel.y + wheel.h / 2) as f32;
         if held && app.scroll_rail.unavailable {
-            icons::draw(ctx,Glyph::Info,cx-7.0,cy-7.0,14.0,c(palette.muted),c(palette.muted));
+            icons::draw(ctx, Glyph::Info, cx - 7.0, cy - 7.0, 14.0, c(palette.muted), c(palette.muted));
         } else {
-            let handle = (thumb.w as f32 * 0.23).clamp(3.0,7.0);
-            for dy in [-1.5, 1.5] { ctx.stroke_line((cx-handle,cy+dy),(cx+handle,cy+dy),c(palette.muted),1.5); }
+            let cap = diameter / 2.0;
+            let top = wheel.y as f32 + cap;
+            let bottom = (wheel.y + wheel.h) as f32 - cap;
+            let (left, right) = (wheel.x as f32 + 3.0, (wheel.x + wheel.w) as f32 - 3.0);
+            // Quiet side shading gives the cylinder volume without a gradient.
+            for x in [left - 0.6, right + 0.6] {
+                ctx.stroke_line((x, top), (x, bottom), alpha(palette.muted, 55), 1.0);
+            }
+            let spacing = 9.0;
+            let phase = app.scroll_rail.phase.rem_euclid(spacing);
+            let bow = (diameter * 0.055).clamp(0.8, 2.2);
+            let mut base = top + phase - spacing;
+            while base < bottom + spacing {
+                if base > top - 1.0 && base < bottom + 1.0 {
+                    let mut points = Vec::with_capacity(9);
+                    for i in 0..=8 {
+                        let t = i as f32 / 8.0;
+                        let x = left + (right - left) * t;
+                        let y = base + bow * (std::f32::consts::PI * t).sin();
+                        points.push((x, y));
+                    }
+                    ctx.stroke_polyline(&points, alpha(palette.muted, 130), 1.3, false);
+                }
+                base += spacing;
+            }
+            // Centre grip mark: the wheel's "axle".
+            ctx.stroke_line((cx - diameter * 0.20, cy), (cx + diameter * 0.20, cy), c(palette.accent), 2.4);
         }
+    });
+    // Presentation / preparing: the page badge and its keys replace the wheel.
+    draw_with_opacity(app, ctx, area, 1.0 - blend, |ctx| {
+        let thumb = R { x: r.x + (r.w - badge.w) / 2, y: middle - badge.h / 2, w: badge.w, h: badge.h };
+        let numbers = if app.sidebar_page_visible() { sidebar_page_numbers(app) } else { app.scroll_rail.last_page };
+        draw_page_face(app,fonts,ctx,right,thumb,numbers);
     });
 }
 
@@ -1825,19 +1859,16 @@ fn draw_page_face(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool, r: R, nu
     let available = (r.w - 6).max(1) as f32;
     let nominal = (13.0 * app.sb_scale as f32).clamp(11.0, 16.0);
     let fit = |text: &str, size: f32| size * (available / fonts.text_width(text, size).max(1.0)).min(1.0);
-    let size = fit(&text, nominal);
     let ink = c(if page == "—" { palette.muted } else { palette.text });
-    if size >= 10.5 {
-        ctx.text_center(fonts, r, &text, size, ink);
+    // Always one line. "page / total" shrinks first; if it would fall below a
+    // readable size the total moves to the page picker instead of wrapping.
+    let combined = fit(&text, nominal);
+    let (shown, size) = if combined >= 9.0 {
+        (text.as_str(), combined)
     } else {
-        // Long decks and small toolbar scales retain both complete numbers.
-        let top = R { h: r.h / 2, ..r };
-        let bottom = R { y: r.y + top.h, h: r.h - top.h, ..r };
-        let total = format!("/ {total}");
-        let size = nominal.min(top.h as f32 - 1.0);
-        ctx.text_center(fonts, top, &page, fit(&page, size), ink);
-        ctx.text_center(fonts, bottom, &total, fit(&total, size), c(palette.muted));
-    }
+        (page.as_str(), fit(&page, nominal).max(8.0))
+    };
+    ctx.text_center(fonts, r, shown, size, ink);
 }
 
 fn draw_button_label(fonts: &Fonts, ctx: &mut Ctx, r: R, label: &str, ink: Color) {

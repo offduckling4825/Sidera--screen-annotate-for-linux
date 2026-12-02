@@ -1137,7 +1137,7 @@ impl sidera_core::document_scroll::ScrollTarget for DocumentWheel {
 }
 
 impl Backend for Win32Plat {
-    fn document_scroll_target(&self) -> Option<Box<dyn sidera_core::document_scroll::ScrollTarget>> {
+    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn sidera_core::document_scroll::ScrollTarget>> {
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
         unsafe {
             let window = GetForegroundWindow();

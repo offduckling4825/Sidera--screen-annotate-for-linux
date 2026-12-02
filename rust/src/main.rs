@@ -680,6 +680,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
             || ip.pending_ui.is_some() || app.press.is_some()
             || app.launch.active() || ui::sidebar_animating(&app) || app.tool_selector.animating()
             || app.settings_ui.animating()
+            || app.animating()
             || app.open_anim != 0 || app.page_picker.is_some();
         std::thread::sleep(Duration::from_millis(if busy { 4 } else { 12 }));
     }

@@ -220,7 +220,7 @@ impl Controls {
         }
         if a.whiteboard != self.whiteboard { a.toggle_whiteboard(); }
         if (self.whiteboard || !self.linked_show) && a.current_slide != self.page {
-            a.save_current_page(); a.current_slide = self.page; a.load_page(self.page);
+            a.switch_page(self.page);
         }
         if a.drawing_tools.expanded() != self.drawing_tools || a.mode != mode || a.collapsed != collapsed {
             let layout = crate::toolbar::DrawerLayout::for_page(self.drawing_tools, !collapsed && a.can_restore_cleared());

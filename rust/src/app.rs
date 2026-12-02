@@ -520,6 +520,8 @@ impl App {
         if self.sidebar_page_visible() || self.document_scroll_enabled { self.sb_page_h() + 6 } else { 0 }
     }
     pub(crate) fn wants_scroll_rail(&self) -> bool {
+        // Plain document reading keeps the wheel. When a WPS presentation window
+        // is in front (preparing or presenting) the rail shows pages and keys.
         self.document_scroll_enabled && !self.whiteboard
             && !(self.wps_debug && self.wps_connected && self.scroll_rail.ppt_foreground)
     }
@@ -600,6 +602,12 @@ impl App {
         let total = std::time::Duration::from_secs(u64::from(self.sidebar_expand_minutes.clamp(1, 20)) * 60);
         let left = total.saturating_sub(now.saturating_duration_since(start));
         Some((left.as_nanos() * u128::from(u8::MAX)).div_ceil(total.as_nanos()) as u8)
+    }
+
+    /// Visual animations that need a frame even without input (rail morph and
+    /// the presentation fade). Sidebar/tool animations are queried separately.
+    pub fn animating(&self) -> bool {
+        self.scroll_rail.animating() || self.presentation_fade.animating()
     }
 
     pub fn sidebar_expand_due(&self) -> bool {
@@ -902,7 +910,35 @@ impl App {
         }
     }
 
+    /// Page flip without a full-canvas copy: the outgoing page is moved into the
+    /// cache and the incoming page is taken out of it. `save_current_page` +
+    /// `load_page` stay copy-based for callers that must keep drawing on the
+    /// same canvas (screenshots, toggling the whiteboard, tests).
+    pub fn switch_page(&mut self, page: i32) {
+        if self.floating.is_some() { crate::selection::commit(self); }
+        let slide = self.current_slide;
+        if self.page_has_ink {
+            let blank = Pixmap::new(self.canvas.width(), self.canvas.height()).expect("canvas geometry");
+            let snapshot = std::mem::replace(&mut self.canvas, blank);
+            if self.whiteboard {
+                self.whiteboard_cache.insert(slide, snapshot);
+            } else {
+                self.slide_cache.insert(slide, snapshot);
+            }
+        } else if self.whiteboard {
+            self.whiteboard_cache.remove(&slide);
+        } else {
+            self.slide_cache.remove(&slide);
+        }
+        self.current_slide = page;
+        self.install_page(page, true);
+    }
+
     pub fn load_page(&mut self, page: i32) {
+        self.install_page(page, false);
+    }
+
+    fn install_page(&mut self, page: i32, take: bool) {
         let cached = if self.whiteboard {
             self.whiteboard_cache.contains_key(&page)
         } else {
@@ -930,17 +966,24 @@ impl App {
             self.lasso.clear();
         }
         self.stroke_pts.clear();
-        self.canvas.fill(Color::TRANSPARENT);
-        let cached = if self.whiteboard {
+        let (width, height) = (self.canvas_w(), self.canvas_h());
+        let cached = if take {
+            if self.whiteboard { self.whiteboard_cache.take(page) } else { self.slide_cache.take(page) }
+        } else if self.whiteboard {
             self.whiteboard_cache.get(&page)
         } else {
             self.slide_cache.get(&page)
         };
-        if let Some(c) = cached {
-            // 缓存保留原始分辨率；恢复时适配当前输出，不能把旧尺寸当作新画布。
-            self.canvas = fit_pixmap(&c, self.canvas_w(), self.canvas_h());
+        if let Some(pixmap) = cached {
+            // 缓存保留原始分辨率；同尺寸时直接接管，避免整页拷贝。
+            self.canvas = if pixmap.width() == width && pixmap.height() == height {
+                pixmap
+            } else {
+                fit_pixmap(&pixmap, width, height)
+            };
             self.page_has_ink = true;
         } else {
+            self.canvas.fill(Color::TRANSPARENT);
             self.page_has_ink = false;
         }
         self.clear_undo();

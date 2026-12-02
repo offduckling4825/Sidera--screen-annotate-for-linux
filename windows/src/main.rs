@@ -390,6 +390,7 @@ fn run() -> Result<(), String> {
             || app.launch.active()
             || sidera_core::ui::sidebar_animating(&app)
             || app.tool_selector.animating()
+            || app.animating()
             || app.settings_ui.animating()
             || app.settings_ui.native_dirty.get()
             || app.open_anim != 0

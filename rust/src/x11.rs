@@ -1132,8 +1132,9 @@ impl crate::backend::Backend for X11Plat {
     fn set_scroll_rails(&self, rails: Option<[[i32; 4]; 2]>) {
         if self.refresh_input_regions { self.scroll_rail.borrow_mut().geometry(rails); }
     }
-    fn document_scroll_target(&self) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
-        self.scroll_rail.borrow().target().or_else(|| Some(Box::new(crate::linux_scroll::Document::open())))
+    fn document_scroll_target(&self, free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
+        self.scroll_rail.borrow().target().or_else(|| Some(Box::new(
+            crate::linux_scroll::Document::open(free_pointer && !self.x11.is_xwayland))))
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self

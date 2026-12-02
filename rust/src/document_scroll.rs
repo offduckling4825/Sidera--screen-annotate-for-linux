@@ -15,6 +15,8 @@ pub(crate) struct Rail {
     target: bool,
     morph: Option<(Instant, f32)>,
     pub thumb: f32,
+    /// Rotation of the wheel grooves, in logical pixels (0..GROOVE_SPACING).
+    pub phase: f32,
     pub held: Option<bool>,
     returning: Option<(Instant, f32)>,
     pub last_page: (i32, i32),
@@ -49,6 +51,9 @@ impl Rail {
         }
         before != (self.mix, self.thumb)
     }
+
+    /// The rail is mid-morph or the wheel is springing back.
+    pub fn animating(&self) -> bool { self.morph.is_some() || self.returning.is_some() }
 
     pub fn begin(&mut self, right: bool) {
         self.held = Some(right);

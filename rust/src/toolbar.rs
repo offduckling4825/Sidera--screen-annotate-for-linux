@@ -44,6 +44,9 @@ impl Default for PresentationFade {
 impl PresentationFade {
     pub(crate) fn opacity(&self) -> f32 { f32::from(self.alpha) / 255.0 }
 
+    /// True only while the 300 ms fade is actually moving.
+    pub(crate) fn animating(&self) -> bool { self.alpha != 255 && self.alpha != IDLE_ALPHA }
+
     pub(crate) fn reset(&mut self) -> bool {
         self.idle_since = None;
         std::mem::replace(&mut self.alpha, 255) != 255

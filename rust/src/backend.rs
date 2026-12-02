@@ -41,11 +41,13 @@ pub trait Backend: 'static {
     /// 注入一次按键（翻页/退出）
     fn fake_key(&self, key: Key);
     /// Capture the foreground document without moving the physical pointer.
-    fn document_scroll_target(&self) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
+    /// `free_pointer` is true when the overlay is click-through at the pointer
+    /// (cursor mode); only then may the X11 backend warp it into the document.
+    fn document_scroll_target(&self, free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
         #[cfg(unix)]
-        { Some(Box::new(crate::linux_scroll::Document::open())) }
+        { let _ = free_pointer; Some(Box::new(crate::linux_scroll::Document::open(false))) }
         #[cfg(not(unix))]
-        { None }
+        { let _ = free_pointer; None }
     }
     /// 用演示软件快捷键从当前页开始放映。false 表示当前后端无法注入。
     fn start_presentation(&self) -> bool { false }

@@ -28,14 +28,17 @@ pub(crate) struct Document {
 }
 
 impl Document {
-    pub fn open() -> Self {
+    /// `warp_pointer` is only usable on a native X11 session. On XWayland the
+    /// X pointer cannot be placed over a native Wayland surface, so the wheel
+    /// keeps the synthetic-event path there.
+    pub fn open(warp_pointer: bool) -> Self {
         let shared = Arc::<Shared>::default();
         let (wake, rx) = mpsc::sync_channel(1);
         let state = shared.clone();
         let spawn = std::thread::Builder::new()
             .name("document-scroll".into())
             .spawn(move || {
-                let mut wheel = XWheel::capture();
+                let mut wheel = XWheel::capture(warp_pointer);
                 let target = futures_lite::future::block_on(futures_lite::future::race(
                     AccessibleDocument::find(&state),
                     async {
@@ -513,6 +516,7 @@ impl AccessibleDocument {
 
 use x11rb::connection::Connection as XConnection;
 use x11rb::protocol::xproto::{self, AtomEnum, ConnectionExt, EventMask, Window};
+use x11rb::protocol::xtest;
 use x11rb::rust_connection::RustConnection;
 
 struct XWheel {
@@ -521,9 +525,12 @@ struct XWheel {
     atom: u32,
     window: Window,
     remainder: f64,
+    /// Native X11: inject a real wheel with XTEST after moving the pointer into
+    /// the document. XWayland: address the window with a synthetic event.
+    warp_pointer: bool,
 }
 impl XWheel {
-    fn capture() -> Option<Self> {
+    fn capture(warp_pointer: bool) -> Option<Self> {
         let (conn, screen) = x11rb::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
         let atom = conn
@@ -538,6 +545,7 @@ impl XWheel {
             atom,
             window: 0,
             remainder: 0.0,
+            warp_pointer,
         };
         target.window = target.active()?;
         Some(target)
@@ -598,6 +606,9 @@ impl XWheel {
         else {
             return false;
         };
+        if self.warp_pointer {
+            return self.wheel_with_pointer(pos.dst_x, pos.dst_y, live);
+        }
         let mut child = self.window;
         let mut local = (0, 0);
         for _ in 0..16 {
@@ -642,5 +653,48 @@ impl XWheel {
             self.remainder -= self.remainder.signum() * 48.0;
         }
         self.conn.flush().is_ok()
+    }
+
+    /// Real wheel events for native X11. XTEST delivers to the window under the
+    /// pointer, which while dragging the rail is Sidera's own input shape; move
+    /// the pointer into the document for the duration of the wheel and restore
+    /// it in the same request batch. Synthetic XSendEvent wheel events are
+    /// ignored by several toolkits (LibreOffice, PDF readers) even though
+    /// browsers accept them.
+    fn wheel_with_pointer(&mut self, x: i16, y: i16, live: &impl Fn() -> bool) -> bool {
+        let Some((saved_x, saved_y)) = self.conn.query_pointer(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|p| (p.root_x, p.root_y))
+        else {
+            crate::diag_log::warn("XTEST 滚轮：无法读取指针位置");
+            return false;
+        };
+        let moved = (saved_x - x).abs() > 2 || (saved_y - y).abs() > 2;
+        if moved
+            && xproto::warp_pointer(&self.conn, x11rb::NONE, self.root, 0, 0, 0, 0, x, y).is_err()
+        {
+            return false;
+        }
+        let button = if self.remainder > 0.0 { 5 } else { 4 };
+        let mut injected = true;
+        while self.remainder.abs() >= 48.0 && live() {
+            for ty in [xproto::BUTTON_PRESS_EVENT, xproto::BUTTON_RELEASE_EVENT] {
+                if xtest::fake_input(&self.conn, ty, button, 0, self.root, 0, 0, 0).is_err() {
+                    injected = false;
+                    break;
+                }
+            }
+            if !injected { break; }
+            self.remainder -= self.remainder.signum() * 48.0;
+        }
+        if moved {
+            let _ = xproto::warp_pointer(&self.conn, x11rb::NONE, self.root, 0, 0, 0, 0, saved_x, saved_y);
+        }
+        let flushed = self.conn.flush().is_ok();
+        if !injected {
+            crate::diag_log::warn("XTEST 滚轮注入失败");
+        }
+        flushed && injected
     }
 }

@@ -211,10 +211,10 @@ impl Backend for GnomePlat {
         true
     }
     fn set_text_input(&self, on: bool) { self.command(json!({"type":"text_input", "enabled":on})); }
-    fn document_scroll_target(&self) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
+    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
         let m = self.monitor.borrow();
         self.wheel.target(&self.transport, m.generation, m.index)
-            .or_else(|| Some(Box::new(crate::linux_scroll::Document::open())))
+            .or_else(|| Some(Box::new(crate::linux_scroll::Document::open(false))))
     }
     fn set_scroll_rails(&self, rails: Option<[[i32; 4]; 2]>) {
         if self.scroll_rails.replace(rails) != rails { self.input_dirty.set(true); }

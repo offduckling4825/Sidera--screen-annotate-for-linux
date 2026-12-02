@@ -795,22 +795,14 @@ fn external_navigation(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>, cmd: &st
 
 pub fn go_prev(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     if app.whiteboard {
-        app.save_current_page();
-        if app.current_slide > 1 {
-            app.current_slide -= 1;
-        }
-        app.load_page(app.current_slide);
+        app.switch_page((app.current_slide - 1).max(1));
         rt.redraw_full(app);
         return;
     }
     if !external_navigation(rt, app, wps, "PREV", Key::Up) {
         return;
     }
-    app.save_current_page();
-    if app.current_slide > 1 {
-        app.current_slide -= 1;
-    }
-    app.load_page(app.current_slide);
+    app.switch_page((app.current_slide - 1).max(1));
     rt.redraw_full(app);
 }
 
@@ -839,9 +831,7 @@ fn commit_page_picker(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     if total != live_total || source != live_source || page == current { return; }
     match source {
         page_picker::Source::Whiteboard => {
-            app.save_current_page();
-            app.current_slide = page;
-            app.load_page(page);
+            app.switch_page(page);
             rt.redraw_full(app);
         }
         page_picker::Source::Wps(epoch) => {
@@ -909,23 +899,19 @@ fn animate_process_scroll(app: &mut App, target: usize) {
 
 pub fn go_next(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     if app.whiteboard {
-        app.save_current_page();
         let mut p = app.current_slide + 1;
         if p > app::CACHE_BOARD {
             p = 1;
             app.wb_limit_msg_until = now_ms() + 3000;
         }
-        app.current_slide = p;
-        app.load_page(app.current_slide);
+        app.switch_page(p);
         rt.redraw_full(app);
         return;
     }
     if !external_navigation(rt, app, wps, "NEXT", Key::Down) {
         return;
     }
-    app.save_current_page();
-    app.current_slide += 1;
-    app.load_page(app.current_slide);
+    app.switch_page(app.current_slide + 1);
     rt.redraw_full(app);
 }
 
@@ -1841,7 +1827,8 @@ pub fn on_press(
             let mut drag = document_scroll::Drag::new(y, centre, travel, app.scroll_rail.thumb, height, Instant::now());
             app.scroll_rail.begin(right);
             app.scroll_rail.thumb = drag.position(y);
-            drag.target = rt.backend.document_scroll_target();
+            // The real-wheel path needs a click-through canvas (cursor mode).
+            drag.target = rt.backend.document_scroll_target(app.mode == 0);
             ip.document_drag = Some(drag);
             ip.pending_ui = Some(control);
             app.press = None;
@@ -2232,17 +2219,22 @@ fn tick_document_scroll(rt: &Rt, app: &mut App, ip: &mut Ip, now: Instant) {
     let mut dirty = app.scroll_rail.advance(slider, now);
     if let Some(drag) = ip.document_drag.as_mut() {
         let pixels = drag.distance(app.scroll_rail.thumb, now);
-        if pixels != 0.0 && !app.scroll_rail.unavailable
-            && !drag.target.as_mut().is_some_and(|target| target.scroll_by(pixels)) {
-            app.scroll_rail.unavailable = true;
-            #[cfg(unix)]
-            app.settings_ui.scroll_access.request(false);
-            if let Some(right) = app.scroll_rail.held {
-                let r = ui::scroll_notice_rect(app, right);
-                drag.notice = Some(r);
-                rt.redraw(app,r.with_paint_margin());
+        if pixels != 0.0 && !app.scroll_rail.unavailable {
+            if drag.target.as_mut().is_some_and(|target| target.scroll_by(pixels)) {
+                // Rotate the wheel; the groove spacing is a UI constant.
+                app.scroll_rail.phase = (app.scroll_rail.phase + pixels as f32 * 0.35).rem_euclid(11.0);
+                dirty = true;
+            } else {
+                app.scroll_rail.unavailable = true;
+                #[cfg(unix)]
+                app.settings_ui.scroll_access.request(false);
+                if let Some(right) = app.scroll_rail.held {
+                    let r = ui::scroll_notice_rect(app, right);
+                    drag.notice = Some(r);
+                    rt.redraw(app,r.with_paint_margin());
+                }
+                dirty = true;
             }
-            dirty = true;
         }
     }
     if dirty { redraw_document_rails(rt, app); }
@@ -3264,12 +3256,14 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
                         continue;
                     }
                     if app.current_slide == pos && app.wps_real_pos == pos { continue; }
-                    if app.wps_real_pos > 0 {
-                        app.save_current_page();
-                    }
+                    let had_page = app.wps_real_pos > 0;
                     app.wps_real_pos = pos;
-                    app.current_slide = pos;
-                    app.load_page(pos);
+                    if had_page {
+                        app.switch_page(pos);
+                    } else {
+                        app.current_slide = pos;
+                        app.load_page(pos);
+                    }
                     rt.redraw_full(app);
                 }
             }
@@ -3336,9 +3330,7 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
     if app.wps_debug && wps_visible && !app.whiteboard {
         if let Some(pos) = wps_bridge.and_then(|w| w.position()) {
             if app.current_slide != pos {
-                app.save_current_page();
-                app.current_slide = pos;
-                app.load_page(pos);
+                app.switch_page(pos);
                 rt.redraw_full(app);
             }
             app.wps_real_pos = pos;

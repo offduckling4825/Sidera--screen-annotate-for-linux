@@ -1,6 +1,6 @@
 //! Lossless page snapshots: compressed in memory, then private temporary files.
 //! A storage error keeps the snapshot in memory; page-count limits never discard ink.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -53,15 +53,19 @@ fn snapshot_len(snapshot: &Snapshot) -> usize {
         Snapshot::File(_) => 0,
     }
 }
+/// The newest pages stay as raw pixmaps so flipping back is a move instead of a
+/// PNG decode; older pages are compressed to keep long decks within budget.
+const HOT_PAGES: usize = 2;
 pub struct PageCache {
     pages: BTreeMap<i32, Snapshot>,
+    hot: VecDeque<i32>,
     // Only the ten-page whiteboard keeps reduced ink alongside its lossless snapshots.
     previews: Option<BTreeMap<i32, Pixmap>>,
     directory: Option<PathBuf>,
     budget: usize,
 }
 impl Default for PageCache {
-    fn default() -> Self { Self { pages: BTreeMap::new(), previews: None, directory: None, budget: 32 * 1024 * 1024 } }
+    fn default() -> Self { Self { pages: BTreeMap::new(), hot: VecDeque::new(), previews: None, directory: None, budget: 32 * 1024 * 1024 } }
 }
 impl PageCache {
     pub fn with_previews() -> Self {
@@ -76,6 +80,7 @@ impl PageCache {
     #[cfg(test)]
     pub fn is_empty(&self) -> bool { self.pages.is_empty() }
     pub fn remove(&mut self, page: &i32) {
+        self.hot.retain(|queued| queued != page);
         if let Some(image) = self.previews.as_mut().and_then(|p| p.remove(page)) {
             account_sub(image.data().len());
         }
@@ -92,6 +97,25 @@ impl PageCache {
             if let Snapshot::File(path) = snapshot { let _ = fs::remove_file(path); }
         }
         self.pages.clear();
+        self.hot.clear();
+    }
+    /// Move a snapshot out of the cache. Raw pages are handed over without a
+    /// copy; only compressed or spilled pages are decoded.
+    pub fn take(&mut self, page: i32) -> Option<Pixmap> {
+        let snapshot = self.pages.remove(&page)?;
+        self.hot.retain(|queued| *queued != page);
+        account_sub(snapshot_len(&snapshot));
+        let result = match snapshot {
+            Snapshot::Raw(pixmap) => Some(pixmap),
+            Snapshot::Png(data) => decode(&data),
+            Snapshot::File(path) => {
+                let result = fs::read(&path).ok().and_then(|data| decode(&data));
+                let _ = fs::remove_file(&path);
+                result
+            }
+        };
+        if result.is_none() { log::error!("无法读取第 {page} 页笔迹缓存"); }
+        result
     }
     pub fn get(&self, page: &i32) -> Option<Pixmap> {
         let result = match self.pages.get(page)? {
@@ -107,23 +131,19 @@ impl PageCache {
     }
     pub fn insert(&mut self, page: i32, pixmap: Pixmap) {
         let preview = self.previews.as_ref().and_then(|_| ink_preview(&pixmap));
-        let mut data = Vec::new();
-        // Encode the premultiplied bytes verbatim, unlike exported PNGs; restore
-        // them verbatim too, so translucent strokes do not change after paging.
-        let encoder = image::codecs::png::PngEncoder::new_with_quality(&mut data,
-            image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub);
-        let snapshot = match encoder.write_image(pixmap.data(), pixmap.width(), pixmap.height(), image::ExtendedColorType::Rgba8) {
-            Ok(()) => Snapshot::Png(data),
-            Err(error) => { log::warn!("笔迹压缩失败，保留原始快照：{error}"); Snapshot::Raw(pixmap) }
-        };
-        let new_len = snapshot_len(&snapshot);
         self.remove(&page);
         if let (Some(previews), Some(preview)) = (&mut self.previews, preview) {
             account_add(preview.data().len());
             previews.insert(page, preview);
         }
+        let snapshot = if pixmap.data().len() <= self.budget { Snapshot::Raw(pixmap) } else { encode_snapshot(pixmap) };
+        account_add(snapshot_len(&snapshot));
         self.pages.insert(page, snapshot);
-        account_add(new_len);
+        self.hot.push_back(page);
+        while self.hot.len() > HOT_PAGES {
+            let old = self.hot.pop_front().unwrap();
+            self.compress(old);
+        }
         let mut bytes = self.pages.values().map(snapshot_len).sum::<usize>() + self.preview_bytes();
         if !should_spill(bytes, self.budget, live_bytes(), global_budget()) { return; }
         let directory = match self.directory() {
@@ -141,6 +161,15 @@ impl PageCache {
                 }
             }
         }
+    }
+    /// Compress a raw snapshot that just left the hot window.
+    fn compress(&mut self, page: i32) {
+        if !matches!(self.pages.get(&page), Some(Snapshot::Raw(_))) { return; }
+        let Some(Snapshot::Raw(pixmap)) = self.pages.remove(&page) else { return };
+        account_sub(pixmap.data().len());
+        let snapshot = encode_snapshot(pixmap);
+        account_add(snapshot_len(&snapshot));
+        self.pages.insert(page, snapshot);
     }
     fn directory(&mut self) -> std::io::Result<PathBuf> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -163,6 +192,18 @@ impl PageCache {
         Err(std::io::Error::other("无法创建独立缓存目录"))
     }
 }
+fn encode_snapshot(pixmap: Pixmap) -> Snapshot {
+    let mut data = Vec::new();
+    // Encode the premultiplied bytes verbatim, unlike exported PNGs; restore
+    // them verbatim too, so translucent strokes do not change after paging.
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(&mut data,
+        image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub);
+    match encoder.write_image(pixmap.data(), pixmap.width(), pixmap.height(), image::ExtendedColorType::Rgba8) {
+        Ok(()) => Snapshot::Png(data),
+        Err(error) => { log::warn!("笔迹压缩失败，保留原始快照：{error}"); Snapshot::Raw(pixmap) }
+    }
+}
+
 /// Area-average premultiplied ink so thin strokes survive on a classroom-size canvas.
 pub(crate) fn ink_preview(source: &Pixmap) -> Option<Pixmap> {
     let size = preview_size(source.width(), source.height(), 456, 256);
@@ -261,5 +302,43 @@ mod tests {
         assert!(!should_spill(10, 100, 10, 100));
         assert!(should_spill(101, 100, 10, 1_000));
         assert!(should_spill(10, 100, 101, 100));
+    }
+}
+
+#[cfg(test)]
+mod perf_notes {
+    use super::*;
+    use std::time::Instant;
+
+    /// Run with: cargo test --release -- --ignored --nocapture flip_cost
+    #[test]
+    #[ignore]
+    fn flip_cost_1080p() {
+        let mut source = Pixmap::new(1920, 1080).unwrap();
+        // A realistic ink pattern: a few thousand translucent stroke pixels.
+        for y in (100..900).step_by(17) {
+            for x in (100..1800).step_by(3) {
+                let i = ((y * 1920 + x) * 4) as usize;
+                source.data_mut()[i..i + 4].copy_from_slice(&[40, 20, 10, 120]);
+            }
+        }
+        let t = Instant::now();
+        let copy = super::super::app::clone_pixmap(&source);
+        println!("clone_pixmap: {:?}", t.elapsed());
+        let t = Instant::now();
+        let mut blank = Pixmap::new(1920, 1080).unwrap();
+        blank.fill(tiny_skia::Color::TRANSPARENT);
+        println!("allocate+fill: {:?}", t.elapsed());
+        let mut cache = PageCache::default();
+        cache.budget = 64 * 1024 * 1024;
+        let t = Instant::now();
+        cache.insert(1, copy);
+        println!("insert(png encode): {:?}", t.elapsed());
+        let t = Instant::now();
+        let back = cache.get(&1).unwrap();
+        println!("get(png decode): {:?}", t.elapsed());
+        let t = Instant::now();
+        let _ = super::super::app::clone_pixmap(&back);
+        println!("fit same size (clone): {:?}", t.elapsed());
     }
 }

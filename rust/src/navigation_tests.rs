@@ -20,7 +20,7 @@ impl Backend for TestBackend {
     fn present(&self, _: &Pixmap, _: i32, _: i32) {}
     fn set_input_region(&self, rects: &[IRect], _: bool) { *self.input.borrow_mut() = rects.to_vec(); }
     fn fake_key(&self, _: Key) { self.keys.set(self.keys.get() + 1); }
-    fn document_scroll_target(&self) -> Option<Box<dyn document_scroll::ScrollTarget>> {
+    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn document_scroll::ScrollTarget>> {
         Some(Box::new(RecordingScroll(self.document_pixels.clone())))
     }
     fn start_presentation(&self) -> bool { self.keys.set(self.keys.get() + 1); true }
@@ -2442,4 +2442,27 @@ fn whiteboard_shape_menu_creates_the_selected_conic_in_edit_mode() {
     assert_eq!(coord.direction, crate::app::ConicDirection::Vertical);
     assert!(coord.editing);
     assert_eq!(app.conic_menu, None);
+}
+
+#[test]
+#[ignore]
+fn page_flip_cost_1080p() {
+    let (_rt, mut app, _) = fixture(false);
+    app.configure_geometry(1920, 1080, 1.0);
+    for y in (100..900).step_by(17) {
+        for x in (100..1800).step_by(3) {
+            let i = ((y * 1920 + x) * 4) as usize;
+            app.canvas.data_mut()[i..i + 4].copy_from_slice(&[40, 20, 10, 120]);
+        }
+    }
+    app.page_has_ink = true;
+    app.current_slide = 1;
+    for round in 0..3 {
+        let t = std::time::Instant::now();
+        app.switch_page(2);
+        println!("round {round} switch to empty: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        app.switch_page(1);
+        println!("round {round} switch back: {:?}", t.elapsed());
+    }
 }
