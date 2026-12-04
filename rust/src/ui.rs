@@ -819,9 +819,6 @@ fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) 
             let y = y as f32;
             ctx.stroke_polyline(&[(cx-3.5,y),(cx,y+sign*3.0),(cx+3.5,y)],c(palette.muted),1.5,false);
         }
-        let btn = app.sb_btn();
-        draw_btn(app,fonts,ctx,Btn::Prev,right,R {y:r.y,h:btn,..r});
-        draw_btn(app,fonts,ctx,Btn::Next,right,R {y:r.y+r.h-btn,h:btn,..r});
     });
     // Non-presentation: a fixed vertical wheel. Only the grooves rotate, so the
     // control reads as a scroll wheel instead of a thumb sliding along a rail.
@@ -851,7 +848,7 @@ fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) 
             for x in [left - 0.6, right + 0.6] {
                 ctx.stroke_line((x, top), (x, bottom), alpha(palette.muted, 55), 1.0);
             }
-            let spacing = 9.0;
+            let spacing = crate::document_scroll::GROOVE;
             let phase = app.scroll_rail.phase.rem_euclid(spacing);
             let bow = (diameter * 0.055).clamp(0.8, 2.2);
             let mut base = top + phase - spacing;
@@ -873,7 +870,12 @@ fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) 
         }
     });
     // Presentation / preparing: the page badge and its keys replace the wheel.
+    // The wheel and the paging keys never share the rail.
     draw_with_opacity(app, ctx, area, 1.0 - blend, |ctx| {
+        let btn = app.sb_btn();
+        let shift = (blend * btn as f32 * 0.18).round() as i32;
+        draw_btn(app,fonts,ctx,Btn::Prev,right,R {y:r.y+shift,h:btn,..r});
+        draw_btn(app,fonts,ctx,Btn::Next,right,R {y:r.y+r.h-btn-shift,h:btn,..r});
         let thumb = R { x: r.x + (r.w - badge.w) / 2, y: middle - badge.h / 2, w: badge.w, h: badge.h };
         let numbers = if app.sidebar_page_visible() { sidebar_page_numbers(app) } else { app.scroll_rail.last_page };
         draw_page_face(app,fonts,ctx,right,thumb,numbers);

@@ -455,17 +455,18 @@ impl Backend for WlPlat {
             Key::Down => 108u16,
             Key::Escape => 1u16,
         };
-        // 优先合成器虚拟键盘（wlr 系）
+        // Prefer the kernel uinput device: every compositor routes it exactly
+        // like a real keyboard. niri's zwp_virtual_keyboard path has had
+        // regressions where keys were silently dropped, so it is the fallback.
+        if let Some(u) = self.uinput.borrow_mut().as_mut() {
+            u.key(code);
+            return;
+        }
         if let Some(kb) = self.vk.borrow().clone() {
             let t = (crate::app::now_ms() & 0xffff_ffff) as u32;
             kb.key(t, code as u32, KeyState::Pressed);
             kb.key(t.wrapping_add(1), code as u32, KeyState::Released);
             let _ = self.conn.flush();
-            return;
-        }
-        // 否则用 uinput 内核虚拟键盘（KWin 等）
-        if let Some(u) = self.uinput.borrow_mut().as_mut() {
-            u.key(code);
             return;
         }
         static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -474,6 +475,10 @@ impl Backend for WlPlat {
         }
     }
     fn start_presentation(&self) -> bool {
+        if let Some(u) = self.uinput.borrow_mut().as_mut() {
+            u.start_presentation();
+            return true;
+        }
         if let Some(kb) = self.vk.borrow().clone() {
             let t = (crate::app::now_ms() & 0xffff_ffff) as u32;
             kb.key(t, 42, KeyState::Pressed);       // KEY_LEFTSHIFT
@@ -481,10 +486,6 @@ impl Backend for WlPlat {
             kb.key(t + 2, 63, KeyState::Released);
             kb.key(t + 3, 42, KeyState::Released);
             let _ = self.conn.flush();
-            return true;
-        }
-        if let Some(u) = self.uinput.borrow_mut().as_mut() {
-            u.start_presentation();
             return true;
         }
         false

@@ -8,6 +8,9 @@ pub trait ScrollTarget {
     fn clear_pending(&mut self) {}
 }
 
+/// Groove pitch of the wheel; the phase wraps at this distance.
+pub const GROOVE: f32 = 11.0;
+
 #[derive(Default)]
 pub(crate) struct Rail {
     pub ppt_foreground: bool,
@@ -15,8 +18,9 @@ pub(crate) struct Rail {
     target: bool,
     morph: Option<(Instant, f32)>,
     pub thumb: f32,
-    /// Rotation of the wheel grooves, in logical pixels (0..GROOVE_SPACING).
+    /// Rotation of the wheel grooves, in logical pixels (0..GROOVE).
     pub phase: f32,
+    pub phase_target: f32,
     pub held: Option<bool>,
     returning: Option<(Instant, f32)>,
     pub last_page: (i32, i32),
@@ -30,7 +34,17 @@ fn ease(now: Instant, start: Instant, duration: f32) -> f32 {
 
 impl Rail {
     pub fn advance(&mut self, slider: bool, now: Instant) -> bool {
-        let before = (self.mix, self.thumb);
+        let before = (self.mix, self.thumb, self.phase);
+        // Ease the grooves toward the accumulated scroll so a 48 px wheel notch
+        // does not snap the wheel by a large fraction of a groove.
+        if self.phase != self.phase_target {
+            let delta = (self.phase_target - self.phase + GROOVE / 2.0).rem_euclid(GROOVE) - GROOVE / 2.0;
+            if delta.abs() < 0.05 {
+                self.phase = self.phase_target;
+            } else {
+                self.phase = (self.phase + delta * 0.30).rem_euclid(GROOVE);
+            }
+        }
         if let Some((at, from)) = self.morph {
             let t = ease(now, at, 0.19);
             self.mix = from + (f32::from(self.target) - from) * t;
@@ -49,11 +63,15 @@ impl Rail {
                 self.returning = None;
             }
         }
-        before != (self.mix, self.thumb)
+        before != (self.mix, self.thumb, self.phase)
     }
 
-    /// The rail is mid-morph or the wheel is springing back.
-    pub fn animating(&self) -> bool { self.morph.is_some() || self.returning.is_some() }
+    /// The rail is mid-morph, the wheel is springing back, or the grooves are
+    /// still easing toward the last scroll step.
+    pub fn animating(&self) -> bool {
+        self.morph.is_some() || self.returning.is_some()
+            || (self.phase - self.phase_target).abs() > 0.01
+    }
 
     pub fn begin(&mut self, right: bool) {
         self.held = Some(right);

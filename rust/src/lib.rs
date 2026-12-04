@@ -2221,8 +2221,10 @@ fn tick_document_scroll(rt: &Rt, app: &mut App, ip: &mut Ip, now: Instant) {
         let pixels = drag.distance(app.scroll_rail.thumb, now);
         if pixels != 0.0 && !app.scroll_rail.unavailable {
             if drag.target.as_mut().is_some_and(|target| target.scroll_by(pixels)) {
-                // Rotate the wheel; the groove spacing is a UI constant.
-                app.scroll_rail.phase = (app.scroll_rail.phase + pixels as f32 * 0.35).rem_euclid(11.0);
+                // Rotate the wheel; the easing happens in Rail::advance.
+                app.scroll_rail.phase_target =
+                    (app.scroll_rail.phase_target + pixels as f32 * 0.35)
+                        .rem_euclid(document_scroll::GROOVE);
                 dirty = true;
             } else {
                 app.scroll_rail.unavailable = true;
