@@ -1882,6 +1882,14 @@ fn draw_page_face(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool, r: R, nu
     ctx.text_center(fonts, r, shown, size, ink);
 }
 
+/// The button surface already carries the current board colour, so the ring's
+/// filled half shows the colour the next tap will switch to; otherwise the half
+/// would be the same colour as the button and disappear.
+fn next_board_color(app: &App) -> Color {
+    let next = (app.whiteboard_bg_index + 1) % crate::app::WHITEBOARD_COLORS.len() as i32;
+    crate::app::whiteboard_bg(next)
+}
+
 fn centered_glyph(ctx: &mut Ctx, glyph: Glyph, r: R, size: f32, ink: Color, accent: Color) {
     let size = size.min(r.w.min(r.h) as f32 * 0.82);
     let x = r.x as f32 + (r.w as f32 - size) / 2.0;
@@ -1891,7 +1899,6 @@ fn centered_glyph(ctx: &mut Ctx, glyph: Glyph, r: R, size: f32, ink: Color, acce
 
 fn draw_btn(app: &App, fonts: &Fonts, ctx: &mut Ctx, k: Btn, right: bool, r: R) {
     let palette = ctx.palette;
-    let btn = app.sb_btn() as f32;
     let radius = (r.w as f32 * 0.17).min(9.0);
     if k == Btn::Exit && !app.whiteboard {
         draw_presentation_button(app, fonts, ctx, right, r, radius);
@@ -1916,12 +1923,8 @@ fn draw_btn(app: &App, fonts: &Fonts, ctx: &mut Ctx, k: Btn, right: bool, r: R) 
     };
     let saved = k == Btn::Screenshot && app.screenshot_feedback.visible();
     let (glyph, caption) = match k {
-        Btn::Exit if !app.toolbar_icons_only => {
-            ctx.text_multiline_center(fonts, r, "背景\n颜色", (btn * 0.42).max(10.0), ink);
-            return;
-        }
         Btn::Collapse => (if right { Glyph::CollapseRight } else { Glyph::CollapseLeft }, None),
-        Btn::Exit => (Glyph::BoardColor, None),
+        Btn::Exit => (Glyph::BoardColor, Some("背景颜色")),
         Btn::Cursor => (Glyph::Cursor, None), Btn::Pen => (Glyph::Pen, None), Btn::Eraser => (Glyph::Eraser, None),
         Btn::Prev => (Glyph::Up, None), Btn::Next => (Glyph::Down, None),
         Btn::Screenshot if saved => (Glyph::Check, Some("已保存")),
@@ -1934,16 +1937,20 @@ fn draw_btn(app: &App, fonts: &Fonts, ctx: &mut Ctx, k: Btn, right: bool, r: R) 
     if let Some(label) = caption.filter(|_| !app.toolbar_icons_only || saved) {
         let icon_height = if matches!(glyph, Glyph::CloseBoard) { r.h * 2 / 3 } else { r.h * 3 / 5 };
         let top = R { y: r.y + 1, h: icon_height, ..r };
-        centered_glyph(ctx, glyph, top, app.sb_icon() as f32, ink, ink);
+        let accent = if matches!(glyph, Glyph::BoardColor) { next_board_color(app) } else { ink };
+        centered_glyph(ctx, glyph, top, app.sb_icon() as f32, ink, accent);
         let bottom = R { y: top.y + top.h, h: r.h - top.h - 3, ..r };
-        ctx.text_center(fonts, bottom, label, (r.w as f32 * 0.27).min(16.0), ink);
+        let nominal = (r.w as f32 * 0.27).min(16.0);
+        let fitted = nominal * ((r.w - 2) as f32 / fonts.text_width(label, nominal).max(1.0)).min(1.0);
+        ctx.text_center(fonts, bottom, label, fitted, ink);
         return;
     }
     let factor = if k == Btn::Eraser {
         let last = crate::app::ERASER_SIZES.len() - 1;
         0.86 + 0.26 * app.cur_eraser.min(last) as f32 / last as f32
     } else { 1.0 };
-    centered_glyph(ctx, glyph, r, app.sb_icon() as f32 * factor, ink, app.pen_color());
+    let accent = if matches!(glyph, Glyph::BoardColor) { next_board_color(app) } else { app.pen_color() };
+    centered_glyph(ctx, glyph, r, app.sb_icon() as f32 * factor, ink, accent);
 }
 
 fn draw_presentation_button(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool, r: R, radius: f32) {

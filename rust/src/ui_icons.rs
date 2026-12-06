@@ -176,6 +176,8 @@ pub fn draw(ctx: &mut Ctx, glyph: Glyph, x: f32, y: f32, size: f32, ink: Color, 
             g.stroke_line((19.5, 4.5), (4.5, 19.5), ink, 2.6);
         }
         Glyph::BoardColor => {
+            // The filled half carries the current board colour; the ring keeps
+            // the ink colour so a white board stays visible on a white button.
             let mut p = PathBuilder::new();
             p.push_circle(12.0, 12.0, 8.0);
             path(&mut g, p.finish(), None, Some(ink));
@@ -184,7 +186,7 @@ pub fn draw(ctx: &mut Ctx, glyph: Glyph, x: f32, y: f32, size: f32, ink: Color, 
             half.cubic_to(20.8, 9.5, 20.8, 14.5, 17.65, 17.65);
             half.cubic_to(14.5, 20.8, 9.5, 20.8, 6.35, 17.65);
             half.close();
-            path(&mut g, half.finish(), Some(ink), None);
+            path(&mut g, half.finish(), Some(accent), None);
         }
         Glyph::StartShow => {
             path(&mut g, polygon(&[(7.0, 4.0), (20.0, 12.0), (7.0, 20.0)]), Some(ink), None);
