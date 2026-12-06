@@ -86,6 +86,9 @@ pub struct X11 {
     /// MIT-SHM segment, recreated when a larger region is uploaded.
     shm: RefCell<Option<ShmBuffer>>,
     shm_ok: Cell<Option<bool>>,
+    /// MIT-SHM is opt-in: on some X servers (Kylin/Xorg on ARM) the segment can
+    /// be read while the client is still writing it, producing torn rows.
+    shm_enabled: bool,
 }
 
 /// Client-side view of a server-allocated MIT-SHM segment.
@@ -185,7 +188,11 @@ impl X11 {
             swap: RefCell::new(Vec::new()),
             shm: RefCell::new(None),
             shm_ok: Cell::new(None),
+            shm_enabled: std::env::var_os("SIDERA_X11_SHM").is_some(),
         };
+        let upload = if x.shm_enabled { "MIT-SHM（实验）" } else { "PutImage（默认）" };
+        log::info!("[INFO] X11 上屏：{upload}");
+        crate::diag_log::info(&format!("X11 上屏：{upload}"));
         x.key_escape = x.keysym_to_keycode(XK_ESCAPE);
         x.key_up = x.keysym_to_keycode(XK_UP);
         x.key_down = x.keysym_to_keycode(XK_DOWN);
@@ -222,6 +229,7 @@ impl X11 {
     /// when MIT-SHM is missing or the server rejects the segment; callers then
     /// fall back to PutImage.
     fn ensure_shm(&self, need: usize) -> Option<shm::Seg> {
+        if !self.shm_enabled { return None; }
         if self.shm_ok.get() != Some(true) {
             if self.shm_ok.get().is_none() {
                 // shm_create_segment needs MIT-SHM 1.2.
@@ -372,6 +380,16 @@ impl X11 {
                     seg,
                     0,
                 )?;
+                // The segment is reused for the next region. Wait until the
+                // server has copied this one, otherwise a slow server reads the
+                // next region's rows here and the screen shows torn bands.
+                if xproto::get_input_focus(&self.conn)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_none()
+                {
+                    self.shm_ok.set(Some(false));
+                }
                 return Ok(());
             }
         }
@@ -1483,7 +1501,10 @@ mod shm_tests {
     #[test]
     #[ignore]
     fn shm_upload_reaches_the_server() {
+        // MIT-SHM is opt-in; this test only runs when invoked explicitly.
+        std::env::set_var("SIDERA_X11_SHM", "1");
         let x = X11::connect().expect("X11 server");
+        std::env::remove_var("SIDERA_X11_SHM");
         let (win, gc) = x.create_window(0, 0, 64, 32).expect("window");
         let mut pm = tiny_skia::Pixmap::new(64, 32).unwrap();
         pm.fill(tiny_skia::Color::from_rgba8(10, 20, 30, 255));

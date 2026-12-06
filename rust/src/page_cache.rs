@@ -60,6 +60,13 @@ fn snapshot_len(snapshot: &Snapshot) -> usize {
 const MAX_RAW_PAGE: usize = 48 * 1024 * 1024;
 #[cfg(test)]
 const MAX_RAW_PAGE: usize = 0;
+
+/// Diagnostics switch: `SIDERA_NO_RAW_CACHE=1` forces the old PNG storage so a
+/// raw-page problem can be ruled out without rebuilding.
+fn raw_pages_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("SIDERA_NO_RAW_CACHE").is_none())
+}
 pub struct PageCache {
     pages: BTreeMap<i32, Snapshot>,
     hot: VecDeque<i32>,
@@ -143,7 +150,7 @@ impl PageCache {
         // 1080p/2K keep two raw pages; a 4K page keeps one (see MAX_RAW_PAGE);
         // anything larger is compressed so peak memory stays bounded.
         let raw = pixmap.data().len();
-        let slots = if raw == 0 || raw > MAX_RAW_PAGE {
+        let slots = if !raw_pages_enabled() || raw == 0 || raw > MAX_RAW_PAGE {
             0
         } else if raw.saturating_mul(2) <= self.budget {
             2

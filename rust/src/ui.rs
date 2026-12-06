@@ -1455,7 +1455,9 @@ pub fn render_region(
     // 画布（本身已是物理分辨率，按逻辑原点换算后 1:1 贴入）。普通批注层是
     // 透明背景，用 Source 直接拷贝比逐像素 SrcOver 混合快；白板需要保留底色，
     // 仍然走 SrcOver。
-    let canvas_paint = if app.whiteboard {
+    static SOURCE_BLEND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let source_blend = *SOURCE_BLEND.get_or_init(|| std::env::var_os("SIDERA_NO_CANVAS_SOURCE").is_none());
+    let canvas_paint = if app.whiteboard || !source_blend {
         tiny_skia::PixmapPaint::default()
     } else {
         tiny_skia::PixmapPaint { blend_mode: tiny_skia::BlendMode::Source, ..Default::default() }

@@ -405,6 +405,9 @@ impl Rt {
         self.dirty.borrow_mut().clear();
         self.batching.set(true);
     }
+    /// Dirty rects queued since `begin_batch` (diagnostics only).
+    pub fn dirty_len(&self) -> usize { self.dirty.borrow().len() }
+
     /// 合并相交脏区；左右工具栏分别刷新，避免动画重绘整屏宽度。
     pub fn flush_dirty(&self, app: &App) {
         #[cfg(unix)]

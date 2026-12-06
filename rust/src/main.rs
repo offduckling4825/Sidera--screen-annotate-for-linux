@@ -356,6 +356,9 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     let mut canvas = Pixmap::new(x11.width as u32, x11.height as u32).unwrap();
     canvas.fill(tiny_skia::Color::TRANSPARENT);
     let mut app = App::new(canvas, logical_w, logical_h);
+    sidera_core::diag_log::info(&format!(
+        "显示：{}×{} 逻辑 @ 缩放 {:.2}，画布 {}×{}", logical_w, logical_h, app.scale,
+        app.canvas_w(), app.canvas_h()));
     app::load_settings(&mut app);
     app.update_system_theme(system_theme::dark());
     // X11 DPI 缩放：逻辑尺寸 × scale = 物理分辨率画布
@@ -531,8 +534,10 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
 
 
     let mut timers = Timers::new();
+    let mut slow_frame_log = std::time::Instant::now() - Duration::from_secs(10);
 
     loop {
+        let frame_started = std::time::Instant::now();
         // 本帧开始累积脏区，事件处理期间不立即渲染
         rt.begin_batch();
         // 0. evdev 触摸（若有）
@@ -671,7 +676,13 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // 一帧结束：合并相交脏区，保留左右工具栏独立刷新。
+        let dirty = rt.dirty_len();
         rt.end_batch(&app);
+        let frame_ms = frame_started.elapsed().as_millis();
+        if frame_ms >= 40 && slow_frame_log.elapsed() >= Duration::from_secs(2) {
+            slow_frame_log = std::time::Instant::now();
+            sidera_core::diag_log::warn(&format!("慢帧 {frame_ms} ms（脏区 {dirty}）"));
+        }
 
         // Keep the low-latency frame rate while drawing or animating, but let
         // low-end classroom CPUs idle between frames. This also reduces X11
