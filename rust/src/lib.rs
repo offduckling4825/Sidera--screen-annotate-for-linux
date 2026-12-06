@@ -3231,6 +3231,10 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
     // WPS 事件（真实页号 / 放映开始）
     // 后台放映的开始/翻页事件不切换当前画布；结束事件仍处理，避免残留放映状态。
     {
+        // Several WPS events can arrive in one tick (begin + position, or a
+        // burst of page changes). Repaint the full canvas once at the end
+        // instead of once per event.
+        let mut repaint = false;
         for ev in update.events.iter().cloned() {
             if !wps_visible && !matches!(ev, WpsEvent::SlideshowEnd) {
                 continue;
@@ -3245,7 +3249,7 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
                     } else {
                         app.current_slide = pos;
                     }
-                    rt.redraw_full(app);
+                    repaint = true;
                 }
                 WpsEvent::SlideshowEnd => {
                     t.unlinked_wps_fullscreen = false;
@@ -3266,10 +3270,11 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
                         app.current_slide = pos;
                         app.load_page(pos);
                     }
-                    rt.redraw_full(app);
+                    repaint = true;
                 }
             }
         }
+        if repaint { rt.redraw_full(app); }
     }
 
     // The targeted EXIT is executed by the add-in. An older add-in ignores an

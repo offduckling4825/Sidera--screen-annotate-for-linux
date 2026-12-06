@@ -1452,12 +1452,19 @@ pub fn render_region(
         }
     }
 
-    // 画布（本身已是物理分辨率，按逻辑原点换算后 1:1 贴入）
+    // 画布（本身已是物理分辨率，按逻辑原点换算后 1:1 贴入）。普通批注层是
+    // 透明背景，用 Source 直接拷贝比逐像素 SrcOver 混合快；白板需要保留底色，
+    // 仍然走 SrcOver。
+    let canvas_paint = if app.whiteboard {
+        tiny_skia::PixmapPaint::default()
+    } else {
+        tiny_skia::PixmapPaint { blend_mode: tiny_skia::BlendMode::Source, ..Default::default() }
+    };
     pm.draw_pixmap(
         -((x as f32) * sc).round() as i32,
         -((y as f32) * sc).round() as i32,
         app.canvas.as_ref(),
-        &tiny_skia::PixmapPaint::default(),
+        &canvas_paint,
         Transform::identity(),
         None,
     );
@@ -1871,13 +1878,6 @@ fn draw_page_face(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool, r: R, nu
         (page.as_str(), fit(&page, nominal).max(8.0))
     };
     ctx.text_center(fonts, r, shown, size, ink);
-}
-
-fn draw_button_label(fonts: &Fonts, ctx: &mut Ctx, r: R, label: &str, ink: Color) {
-    let nominal = (r.w as f32 * 0.34).round().max(9.0).min((r.h - 2).max(1) as f32);
-    let width = fonts.text_width(label, nominal).max(1.0);
-    let size = nominal * ((r.w - 2) as f32 / width).min(1.0);
-    ctx.text_center(fonts, r, label, size, ink);
 }
 
 fn centered_glyph(ctx: &mut Ctx, glyph: Glyph, r: R, size: f32, ink: Color, accent: Color) {

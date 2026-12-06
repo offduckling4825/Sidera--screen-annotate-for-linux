@@ -53,9 +53,13 @@ fn snapshot_len(snapshot: &Snapshot) -> usize {
         Snapshot::File(_) => 0,
     }
 }
-/// The newest pages stay as raw pixmaps so flipping back is a move instead of a
-/// PNG decode; older pages are compressed to keep long decks within budget.
-const HOT_PAGES: usize = 2;
+/// A single raw page larger than this is compressed even when it is the newest:
+/// two 4K pages alone would be 66 MB, more than a low-end classroom box should
+/// hold. 48 MB still allows one 4K/5K page to stay raw.
+#[cfg(not(test))]
+const MAX_RAW_PAGE: usize = 48 * 1024 * 1024;
+#[cfg(test)]
+const MAX_RAW_PAGE: usize = 0;
 pub struct PageCache {
     pages: BTreeMap<i32, Snapshot>,
     hot: VecDeque<i32>,
@@ -136,11 +140,21 @@ impl PageCache {
             account_add(preview.data().len());
             previews.insert(page, preview);
         }
-        let snapshot = if pixmap.data().len() <= self.budget { Snapshot::Raw(pixmap) } else { encode_snapshot(pixmap) };
+        // 1080p/2K keep two raw pages; a 4K page keeps one (see MAX_RAW_PAGE);
+        // anything larger is compressed so peak memory stays bounded.
+        let raw = pixmap.data().len();
+        let slots = if raw == 0 || raw > MAX_RAW_PAGE {
+            0
+        } else if raw.saturating_mul(2) <= self.budget {
+            2
+        } else {
+            1
+        };
+        let snapshot = if slots > 0 { Snapshot::Raw(pixmap) } else { encode_snapshot(pixmap) };
         account_add(snapshot_len(&snapshot));
         self.pages.insert(page, snapshot);
-        self.hot.push_back(page);
-        while self.hot.len() > HOT_PAGES {
+        if slots > 0 { self.hot.push_back(page); }
+        while self.hot.len() > slots {
             let old = self.hot.pop_front().unwrap();
             self.compress(old);
         }

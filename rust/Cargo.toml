@@ -26,7 +26,7 @@ sha1 = "0.10"
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
-x11rb = { version = "0.13", features = ["shape", "xtest", "randr", "xinput"] }
+x11rb = { version = "0.13", features = ["shape", "shm", "xtest", "randr", "xinput"] }
 libc = "0.2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
@@ -54,7 +54,7 @@ windows-sys = { version = "0.61.2", features = [
 quick-xml = "0.41"
 
 [profile.release]
-opt-level = 2
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

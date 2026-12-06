@@ -194,6 +194,9 @@ fn copy_rect(dst: &mut [u8], src: &[u8], width: i32, height: i32,
     let stride = width as usize;
     let row_bytes = stride.saturating_mul(4);
     if row_bytes == 0 || src.len() < row_bytes.saturating_mul(height as usize) { return; }
+    // ARGB8888 on little-endian is B,G,R,A in memory. Swapping the two colour
+    // bytes with one u32 operation is much friendlier to LLVM than building a
+    // four-byte array per pixel.
     for y in y0..y1 {
         let row = y as usize * stride;
         let start = (row + x0 as usize) * 4;
@@ -201,7 +204,9 @@ fn copy_rect(dst: &mut [u8], src: &[u8], width: i32, height: i32,
         let dst_row = &mut dst[start..end];
         let src_row = &src[start..end];
         for (d, s) in dst_row.chunks_exact_mut(4).zip(src_row.chunks_exact(4)) {
-            d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+            let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+            let v = (v & 0xFF00_FF00) | ((v & 0x0000_00FF) << 16) | ((v & 0x00FF_0000) >> 16);
+            d.copy_from_slice(&v.to_le_bytes());
         }
     }
 }
@@ -363,19 +368,20 @@ impl Backend for WlPlat {
             let src = pm.data();
             let pw = pm.width() as i32;
             let ph = pm.height() as i32;
-            for row in 0..ph {
-                let dy = y + row;
-                if dy < 0 || dy >= h {
-                    continue;
-                }
-                for col in 0..pw {
-                    let dx = x + col;
-                    if dx < 0 || dx >= w {
-                        continue;
-                    }
-                    let si = ((row * pw + col) * 4) as usize;
-                    let di = ((dy * bw + dx) * 4) as usize;
-                    data[di..di + 4].copy_from_slice(&src[si..si + 4]);
+            // Clip once, then copy whole rows. The old per-pixel loop with two
+            // bounds checks ran for every pixel of every presented region.
+            let x0 = x.max(0);
+            let y0 = y.max(0);
+            let x1 = (x + pw).min(w);
+            let y1 = (y + ph).min(h);
+            if x1 > x0 && y1 > y0 {
+                let len = (x1 - x0) as usize * 4;
+                let src_x = (x0 - x) as usize;
+                for dy in y0..y1 {
+                    let sy = (dy - y) as usize;
+                    let si = (sy * pw as usize + src_x) * 4;
+                    let di = (dy as usize * bw as usize + x0 as usize) * 4;
+                    data[di..di + len].copy_from_slice(&src[si..si + len]);
                 }
             }
         }

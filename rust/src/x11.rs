@@ -5,6 +5,8 @@
 // ============================================================
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{self, SK, SO};
+use x11rb::protocol::shm;
+use x11rb::protocol::shm::ConnectionExt as ShmExt;
 use x11rb::protocol::xproto::{
     self, Atom, AtomEnum, Colormap, ColormapAlloc, ConfigureWindowAux, CreateGCAux,
     CreateWindowAux, Drawable, EventMask, Gcontext, GrabMode, ImageFormat, Keycode, ModMask, Rectangle,
@@ -15,6 +17,8 @@ use x11rb::protocol::xtest;
 use x11rb::rust_connection::RustConnection;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::os::fd::AsRawFd;
+use std::ptr::null_mut;
 
 pub type XResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -27,6 +31,16 @@ pub const XK_F5: u32 = 0xffc2;
 pub const XK_SHIFT_L: u32 = 0xffe1;
 pub const XK_BACKSPACE: u32 = 0xff08;
 pub const XK_RETURN: u32 = 0xff0d;
+
+/// Convert tiny-skia's premultiplied RGBA bytes to the BGRA order X expects.
+/// One u32 swap per pixel keeps this vectorisable.
+fn swizzle_rgba_to_bgra(src: &[u8], dst: &mut [u8]) {
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+        let v = (v & 0xFF00_FF00) | ((v & 0x0000_00FF) << 16) | ((v & 0x00FF_0000) >> 16);
+        d.copy_from_slice(&v.to_le_bytes());
+    }
+}
 
 /// Snap ratios that are within 8% of an integer back to it. UKUI and similar
 /// themes can report a slightly off Xft.dpi while the desktop is at 100%,
@@ -67,6 +81,33 @@ pub struct X11 {
     pub atom_touch_major: Atom,
     pub atom_touch_minor: Atom,
     pub atom_pos_x: Atom,
+    /// Reused RGBA→BGRA staging buffer when MIT-SHM is unavailable.
+    swap: RefCell<Vec<u8>>,
+    /// MIT-SHM segment, recreated when a larger region is uploaded.
+    shm: RefCell<Option<ShmBuffer>>,
+    shm_ok: Cell<Option<bool>>,
+}
+
+/// Client-side view of a server-allocated MIT-SHM segment.
+struct ShmBuffer {
+    seg: shm::Seg,
+    ptr: *mut u8,
+    len: usize,
+}
+
+impl ShmBuffer {
+    fn release(self, conn: &RustConnection) {
+        let _ = conn.shm_detach(self.seg);
+        unsafe { libc::munmap(self.ptr as *mut _, self.len) };
+    }
+}
+
+impl Drop for X11 {
+    fn drop(&mut self) {
+        if let Some(buffer) = self.shm.borrow_mut().take() {
+            buffer.release(&self.conn);
+        }
+    }
 }
 
 impl X11 {
@@ -141,6 +182,9 @@ impl X11 {
             atom_touch_major,
             atom_touch_minor,
             atom_pos_x,
+            swap: RefCell::new(Vec::new()),
+            shm: RefCell::new(None),
+            shm_ok: Cell::new(None),
         };
         x.key_escape = x.keysym_to_keycode(XK_ESCAPE);
         x.key_up = x.keysym_to_keycode(XK_UP);
@@ -172,6 +216,44 @@ impl X11 {
             }
         }
         0
+    }
+
+    /// Ensure a shared-memory segment of at least `need` bytes. Returns None
+    /// when MIT-SHM is missing or the server rejects the segment; callers then
+    /// fall back to PutImage.
+    fn ensure_shm(&self, need: usize) -> Option<shm::Seg> {
+        if self.shm_ok.get() != Some(true) {
+            if self.shm_ok.get().is_none() {
+                // shm_create_segment needs MIT-SHM 1.2.
+                let supported = shm::query_version(&self.conn)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some_and(|reply| reply.major_version > 1
+                        || (reply.major_version == 1 && reply.minor_version >= 2));
+                self.shm_ok.set(Some(supported));
+            }
+            if self.shm_ok.get() != Some(true) { return None; }
+        }
+        let mut slot = self.shm.borrow_mut();
+        if let Some(buffer) = slot.as_ref() {
+            if buffer.len >= need { return Some(buffer.seg); }
+        }
+        if let Some(old) = slot.take() { old.release(&self.conn); }
+        // Grow in steps so a 4K full-screen region does not reallocate per frame.
+        let size = need.next_power_of_two().max(1 << 20).min(128 << 20);
+        let seg = self.conn.generate_id().ok()?;
+        let reply = self.conn.shm_create_segment(seg, size as u32, false).ok()?.reply().ok()?;
+        let ptr = unsafe {
+            libc::mmap(null_mut(), size, libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED, reply.shm_fd.as_raw_fd(), 0)
+        };
+        if ptr == libc::MAP_FAILED {
+            let _ = self.conn.shm_detach(seg);
+            self.shm_ok.set(Some(false));
+            return None;
+        }
+        *slot = Some(ShmBuffer { seg, ptr: ptr as *mut u8, len: size });
+        Some(seg)
     }
 
     /// 创建覆盖层窗口，返回 (window, gc)
@@ -263,20 +345,48 @@ impl X11 {
         depth: u8,
     ) -> XResult<()> {
         let src = pm.data();
-        let mut buf = Vec::with_capacity(src.len());
-        for px in src.chunks_exact(4) {
-            buf.push(px[2]);
-            buf.push(px[1]);
-            buf.push(px[0]);
-            buf.push(px[3]);
+        let (w, h) = (pm.width() as u16, pm.height() as u16);
+        // Fast path: fill a server-side shared segment and ask X to read it,
+        // so the pixels never travel over the X socket.
+        if let Some(seg) = self.ensure_shm(src.len()) {
+            if let Some(buffer) = self.shm.borrow().as_ref() {
+                unsafe {
+                    let dst = std::slice::from_raw_parts_mut(buffer.ptr, src.len());
+                    swizzle_rgba_to_bgra(src, dst);
+                }
+                shm::put_image(
+                    &self.conn,
+                    win as Drawable,
+                    gc,
+                    w,
+                    h,
+                    0,
+                    0,
+                    w,
+                    h,
+                    x as i16,
+                    y as i16,
+                    depth,
+                    ImageFormat::Z_PIXMAP.into(),
+                    false,
+                    seg,
+                    0,
+                )?;
+                return Ok(());
+            }
         }
+        // Fallback: reuse one staging buffer instead of allocating and growing
+        // a Vec one byte at a time on every upload.
+        let mut buf = self.swap.borrow_mut();
+        buf.resize(src.len(), 0);
+        swizzle_rgba_to_bgra(src, &mut buf);
         xproto::put_image(
             &self.conn,
             ImageFormat::Z_PIXMAP,
             win as Drawable,
             gc,
-            pm.width() as u16,
-            pm.height() as u16,
+            w,
+            h,
             x as i16,
             y as i16,
             0,
@@ -1361,5 +1471,25 @@ mod protocol_tests {
         assert!(xinput::xi_get_selected_events(&x11.conn, win)
             .unwrap().reply().unwrap().masks.is_empty());
         x11.destroy_window(win);
+    }
+}
+
+#[cfg(test)]
+mod shm_tests {
+    use super::*;
+
+    /// Manual smoke test against a real X server (X11 or XWayland).
+    /// `DISPLAY=:0 cargo test --locked shm_upload -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn shm_upload_reaches_the_server() {
+        let x = X11::connect().expect("X11 server");
+        let (win, gc) = x.create_window(0, 0, 64, 32).expect("window");
+        let mut pm = tiny_skia::Pixmap::new(64, 32).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(10, 20, 30, 255));
+        x.put_pixmap(win, gc, &pm, 0, 0).expect("upload");
+        x.conn.flush().unwrap();
+        assert_eq!(x.shm_ok.get(), Some(true), "MIT-SHM >= 1.2 expected");
+        x.destroy_window(win);
     }
 }
