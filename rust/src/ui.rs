@@ -811,18 +811,18 @@ fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) 
     let palette = ctx.palette;
     let cx = (r.x + r.w / 2) as f32;
     let radius = ((r.w as f32) * 0.30).min(12.0);
-    // Track, paging keys and end arrows stay put in both modes.
-    draw_with_opacity(app, ctx, area, 1.0, |ctx| {
+    // The track belongs to the scroll mode only. In presentation and whiteboard
+    // mode the page badge and the two keys are separate buttons, without the
+    // rail that used to visually stitch them together.
+    draw_with_opacity(app, ctx, area, blend, |ctx| {
         surface(ctx, r, radius, c(palette.surface), c(palette.control_border()));
         ctx.stroke_line((cx, (r.y + 11) as f32),(cx, (r.y + r.h - 11) as f32),alpha(palette.muted,84),1.4);
         for (y, sign) in [(r.y + 10, -1.0), (r.y + r.h - 10, 1.0)] {
             let y = y as f32;
             ctx.stroke_polyline(&[(cx-3.5,y),(cx,y+sign*3.0),(cx+3.5,y)],c(palette.muted),1.5,false);
         }
-    });
-    // Non-presentation: a fixed vertical wheel. Only the grooves rotate, so the
-    // control reads as a scroll wheel instead of a thumb sliding along a rail.
-    draw_with_opacity(app, ctx, area, blend, |ctx| {
+        // Fixed vertical wheel: only the grooves rotate, so the control reads as
+        // a scroll wheel instead of a thumb sliding along a rail.
         let diameter = (r.w as f32 - 6.0).clamp(19.0, 46.0);
         let height = (diameter * 2.00).min((r.h as f32 - 40.0).max(diameter));
         let wheel = R {
@@ -1914,7 +1914,6 @@ fn draw_btn(app: &App, fonts: &Fonts, ctx: &mut Ctx, k: Btn, right: bool, r: R) 
     };
     let saved = k == Btn::Screenshot && app.screenshot_feedback.visible();
     let (glyph, caption) = match k {
-        Btn::Collapse if !app.toolbar_icons_only => return draw_button_label(fonts, ctx, r, "收起", ink),
         Btn::Exit if !app.toolbar_icons_only => {
             ctx.text_multiline_center(fonts, r, "背景\n颜色", (btn * 0.42).max(10.0), ink);
             return;
