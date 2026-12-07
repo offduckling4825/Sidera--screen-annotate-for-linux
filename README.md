@@ -227,10 +227,12 @@ Rust 源码要点（`rust/src/`）：`main.rs`（入口/事件/触摸路由）�
 
 ## 贡献 · 许可证 · 安全
 
-- C++ 版提交前请确保 `make clean && make` 通过。
-- Rust 版提交前请确保 `cd rust && cargo test --locked && cargo clippy --all-targets` 通过。
-- 建议保持轻量、无冗余依赖的设计理念。
+开发流程见 [AGENTS.md](AGENTS.md)：`main` 是唯一长期分支，所有改动从短分支发起 PR，CI 全绿后 squash 合并。PR 描述按[模板](.github/pull_request_template.md)写清动机、改动与验证。
+
+- Rust 版提交前至少运行 `cd rust && cargo test --locked`。
+- 涉及运行时、界面或打包时，用仓库脚本构建 amd64 与 aarch64，并核对安装后的版本。
+- 界面改动附渲染预览；保持轻量、无冗余依赖的设计理念。
 
 欢迎通过 [Issue](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 反馈可复现的问题。安全问题请使用私密漏洞报告，不要在公开 Issue 附带敏感信息。
 
-**本项目沿用 GNU GPL v3，并非 MIT 项目。** 原作者版权与许可原文保留在 [LICENSE](LICENSE)；第三方组件若采用 MIT 等许可，仍遵循各自的声明，详见 [许可证说明](LICENSES.md)。感谢上游 Sidera、`custom` 分支贡献者及所有依赖项目。
+**本项目沿用 GNU GPL v3，并非 MIT 项目。** 原作者版权与许可原文保留在 [LICENSE](LICENSE)；第三方组件若采用 MIT 等许可，仍遵循各自的声明，详见 [许可证说明](LICENSES.md)。感谢上游 Sidera、早期定制分支的贡献者及所有依赖项目。
