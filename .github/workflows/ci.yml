@@ -2,9 +2,9 @@ name: Build & Verify
 
 on:
   push:
-    branches: [ main, custom ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, custom ]
+    branches: [ main ]
 
 jobs:
   wps-addin:
