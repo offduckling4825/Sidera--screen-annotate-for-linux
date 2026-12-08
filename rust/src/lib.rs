@@ -778,9 +778,6 @@ fn external_navigation(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>, cmd: &st
                 // or read-only window must not consume it first.
                 if cmd == "EXIT" { w.enqueue_exit() } else { w.enqueue(cmd) }
             });
-            if app.wps_navigation_ready {
-                app.drawing_tools.navigation_queued_at(Instant::now());
-            }
         }
         NavigationRoute::DirectKeys => {
             app.wps_navigation_ready = true;
@@ -1963,7 +1960,7 @@ fn activate_press(
                 match ui::page_picker_hit(app, x, y) {
                     Some(ui::PagePickerHit::Cancel) => close_all_popups(rt, app),
                     Some(ui::PagePickerHit::Input) => open_value_input(rt,app,value_input::Target::Page),
-                    Some(ui::PagePickerHit::Jump) => commit_page_picker(rt, app, wps),
+                    Some(ui::PagePickerHit::Jump | ui::PagePickerHit::Thumb) => commit_page_picker(rt, app, wps),
                     _ => (),
                 }
             }

@@ -1066,7 +1066,11 @@ fn page_wheel_fits_whiteboard_preview_and_touch_buttons_on_short_outputs() {
             let thumb = ui::page_picker_thumb_rect(&app);
             let wheel = ui::page_picker_control_rect(&app, ui::PagePickerHit::Wheel);
             assert!(panel.x >= 0 && panel.y >= 0 && panel.x + panel.w <= w && panel.y + panel.h <= h);
-            assert!(thumb.h >= 44 && thumb.x + thumb.w <= wheel.x && wheel.h >= 88);
+            assert!(thumb.h >= 44 && wheel.h >= 88);
+            // The wheel sits next to the sidebar and the preview on the outside,
+            // mirrored with the popup side.
+            let ordered = if right { thumb.x + thumb.w <= wheel.x } else { wheel.x + wheel.w <= thumb.x };
+            assert!(ordered, "wheel and preview mirror with the sidebar");
             for hit in [ui::PagePickerHit::Cancel, ui::PagePickerHit::Jump] {
                 let button = ui::page_picker_control_rect(&app, hit);
                 assert!(wheel.y + wheel.h <= button.y && button.y + button.h <= panel.y + panel.h);
@@ -1074,6 +1078,22 @@ fn page_wheel_fits_whiteboard_preview_and_touch_buttons_on_short_outputs() {
             }
         }
     }
+}
+
+#[test]
+fn clicking_the_page_preview_jumps_to_the_selected_page() {
+    let (rt, mut app, mut ip) = ui_fixture();
+    app.toggle_whiteboard();
+    app.current_slide = 1;
+    open_page_picker(&rt, &mut app, false);
+    app.page_picker.as_mut().unwrap().set_selected(3);
+    let thumb = ui::page_picker_thumb_rect(&app);
+    let (x, y) = (thumb.x + thumb.w / 2, thumb.y + thumb.h / 2);
+    assert_eq!(ui::page_picker_hit(&app, x, y), Some(ui::PagePickerHit::Thumb));
+    on_press(&rt, &mut app, &mut ip, None, x, y, 1);
+    on_release(&rt, &mut app, &mut ip, None, x, y, 1);
+    assert!(app.page_picker.is_none());
+    assert_eq!(app.current_slide, 3);
 }
 
 #[test]
@@ -1615,9 +1635,8 @@ fn paging_checks_destination_ink_and_preserves_active_drawing_modes() {
             go_next(&rt, &mut app, None);
             resolve_drawing_tools_auto_update(&rt, &mut app);
             assert_eq!(app.current_slide, 2);
-            assert!(app.drawing_tools.expanded(), "leave the navigation keys in place during the dwell");
-            resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
-            assert_eq!(app.drawing_tools.expanded(), mode != 0 || target_ink);
+            assert_eq!(app.drawing_tools.expanded(), mode != 0 || target_ink,
+                "the destination page applies without a dwell");
             go_prev(&rt, &mut app, None);
             resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
             assert!(app.canvas.pixels().iter().any(|p| p.alpha() != 0));
@@ -1644,12 +1663,11 @@ fn folded_cursor_tools_follow_actual_ink_without_untucking_the_sidebar() {
             assert!(!app.drawing_tools.expanded());
             go_next(&rt, &mut app, None);
             resolve_drawing_tools_auto_update(&rt, &mut app);
-            assert!(!app.drawing_tools.expanded());
-            resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
             assert_eq!(app.current_slide, 2);
             assert_eq!(app.mode, 0);
             assert_eq!(app.collapsed, tucked);
-            assert_eq!(app.drawing_tools.expanded(), content == "ink" && !tucked);
+            assert_eq!(app.drawing_tools.expanded(), content == "ink" && !tucked,
+                "the destination page applies without a dwell");
             assert_eq!(app.canvas.pixels().iter().any(|p| p.alpha() != 0), content == "ink");
             // Mouse movement/idle checks cannot override the manual whole-bar tuck.
             resolve_drawing_tools_auto_update(&rt, &mut app);
@@ -1693,7 +1711,7 @@ fn rapid_cursor_paging_keeps_the_key_under_the_finger_and_ignores_skipped_ink() 
 }
 
 #[test]
-fn undoing_the_last_mark_in_cursor_mode_waits_before_folding() {
+fn undoing_the_last_mark_in_cursor_mode_folds_immediately() {
     let (rt, mut app, _) = fixture(true);
     switch_to_draw(&rt, &mut app, 1);
     app.begin_undo();
@@ -1702,9 +1720,8 @@ fn undoing_the_last_mark_in_cursor_mode_waits_before_folding() {
     resolve_drawing_tools_auto_update(&rt, &mut app);
     handle_btn(&rt, &mut app, None, Btn::Undo, false);
     resolve_drawing_tools_auto_update(&rt, &mut app);
-    assert!(app.drawing_tools.expanded());
-    resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
-    assert!(!app.drawing_tools.expanded() && !app.page_has_ink && !app.can_restore_cleared());
+    assert!(!app.drawing_tools.expanded() && !app.page_has_ink && !app.can_restore_cleared(),
+        "folding no longer waits for a dwell");
 }
 
 #[test]
@@ -1773,9 +1790,7 @@ fn wps_waits_for_real_page_before_collapsing_and_whiteboard_restores_tools() {
     tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &next_page, &mut timers, false);
     resolve_drawing_tools_auto_update(&rt, &mut app);
     assert_eq!(app.current_slide, 2);
-    assert!(app.drawing_tools.expanded());
-    resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
-    assert!(!app.drawing_tools.expanded());
+    assert!(!app.drawing_tools.expanded(), "the real page change folds immediately");
     app.toggle_whiteboard();
     assert!(app.drawing_tools.expanded());
     app.toggle_whiteboard();
@@ -1787,7 +1802,7 @@ fn wps_waits_for_real_page_before_collapsing_and_whiteboard_restores_tools() {
     assert!(!app.drawing_tools.expanded(), "queued navigation must wait for restored page content");
     bridge.shared.lock().unwrap().real_pos = 1;
     tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &same_page, &mut timers, false);
-    resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
+    resolve_drawing_tools_auto_update(&rt, &mut app);
     assert_eq!(app.current_slide, 1);
     assert!(app.canvas.pixels().iter().any(|p| p.alpha() != 0));
     assert!(app.drawing_tools.expanded());

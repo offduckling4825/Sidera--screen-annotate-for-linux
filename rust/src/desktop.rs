@@ -58,18 +58,17 @@ mod tests {
         let laptop = desktop.outputs.get_mut("laptop").unwrap();
         crate::go_next(&laptop.rt, &mut laptop.app, None);
         desktop.synchronize("laptop");
-        assert!(desktop.outputs.values().all(|o| o.app.drawing_tools.expanded()));
-        desktop.resolve_drawing_tools_at(Instant::now() + Duration::from_secs(1));
-        assert!(desktop.outputs.values().all(|o| o.app.current_slide == 2 && !o.app.drawing_tools.expanded()));
+        assert!(desktop.outputs.values().all(|o| o.app.current_slide == 2));
+        assert!(desktop.outputs.values().all(|o| !o.app.drawing_tools.expanded()),
+            "a page turn collapses the drawer immediately");
         assert!(!desktop.controls.drawing_tools);
         desktop.motion("projector", 50, 50);
         let laptop = desktop.outputs.get_mut("laptop").unwrap();
         crate::go_prev(&laptop.rt, &mut laptop.app, None);
         desktop.synchronize("laptop");
-        assert!(desktop.outputs.values().all(|o| !o.app.drawing_tools.expanded()));
-        desktop.resolve_drawing_tools_at(Instant::now() + Duration::from_secs(1));
         assert!(desktop.outputs["projector"].app.canvas.pixels().iter().any(|p| p.alpha() != 0));
-        assert!(desktop.outputs.values().all(|o| o.app.mode == 0 && o.app.drawing_tools.expanded()));
+        assert!(desktop.outputs.values().all(|o| o.app.mode == 0 && o.app.drawing_tools.expanded()),
+            "returning to ink reopens the drawer immediately");
         assert!(desktop.controls.drawing_tools);
         desktop.motion("projector", 50, 50);
         assert!(desktop.outputs.values().all(|o| o.app.drawing_tools.expanded()));

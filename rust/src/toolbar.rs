@@ -5,8 +5,6 @@ use std::time::{Duration, Instant};
 use crate::ui::Btn;
 
 const DURATION: Duration = Duration::from_millis(120);
-const PAGE_OPEN_DELAY: Duration = Duration::from_millis(400);
-const PAGE_CLOSE_DELAY: Duration = Duration::from_millis(650);
 
 const PRESENTATION_IDLE: Duration = Duration::from_secs(6);
 const FADE_DURATION: Duration = Duration::from_millis(300);
@@ -193,7 +191,6 @@ pub struct DrawingTools {
     frame: DrawerFrame,
     transition: Option<(Instant, DrawerFrame)>,
     auto_update: Option<AutoUpdate>,
-    page_deadline: Option<Instant>,
 }
 
 impl DrawingTools {
@@ -211,26 +208,17 @@ impl DrawingTools {
 
     pub fn request_page_update(&mut self) {
         self.auto_update = Some(AutoUpdate::FollowPage);
-        self.page_deadline = None;
     }
 
-    pub(crate) fn page_changed_at(&mut self, now: Instant) {
+    /// A page turn applies on the next resolve. There is no dwell timer: the
+    /// only deferral is an active finger or stroke, handled by the caller.
+    pub(crate) fn page_changed_at(&mut self, _now: Instant) {
         self.auto_update = Some(AutoUpdate::FollowPage);
-        self.page_deadline = Some(now + if self.expanded() { PAGE_CLOSE_DELAY } else { PAGE_OPEN_DELAY });
     }
 
-    pub(crate) fn navigation_queued_at(&mut self, now: Instant) {
-        // WPS can acknowledge a rapid second tap after the first page's dwell.
-        // An animation step on an unchanged slide must not start a new check.
-        if self.page_deadline.is_some() { self.page_changed_at(now); }
-    }
-
-    pub(crate) fn waiting_for_page(&self, now: Instant, in_use: bool) -> bool {
-        self.page_deadline.is_some_and(|due| now < due || in_use)
-    }
+    pub(crate) fn waiting_for_page(&self, _now: Instant, in_use: bool) -> bool { in_use }
 
     pub fn take_auto_update(&mut self) -> Option<AutoUpdate> {
-        self.page_deadline = None;
         self.auto_update.take()
     }
 
@@ -244,7 +232,6 @@ impl DrawingTools {
 
     pub(crate) fn set_layout_at(&mut self, layout: DrawerLayout, now: Instant) {
         self.auto_update = None;
-        self.page_deadline = None;
         if self.layout == layout { return; }
         self.advance_at(now);
         self.layout = layout;
@@ -359,24 +346,18 @@ mod tests {
     }
 
     #[test]
-    fn cursor_page_dwell_restarts_on_navigation_and_yields_to_an_explicit_tool() {
+    fn page_turn_applies_immediately_and_only_an_active_gesture_defers_it() {
         let mut tools = DrawingTools::default();
         let start = Instant::now();
-        tools.navigation_queued_at(start);
-        assert_eq!(tools.take_auto_update(), None);
         tools.page_changed_at(start);
-        assert!(tools.waiting_for_page(start + Duration::from_millis(399), false));
-        tools.navigation_queued_at(start + Duration::from_millis(300));
-        assert!(tools.waiting_for_page(start + Duration::from_millis(699), false));
-        assert!(!tools.waiting_for_page(start + Duration::from_millis(700), false));
-        assert!(tools.waiting_for_page(start + Duration::from_secs(3), true));
+        assert!(!tools.waiting_for_page(start, false), "no dwell timer any more");
+        assert!(tools.waiting_for_page(start, true), "an active gesture defers the layout");
+        assert_eq!(tools.take_auto_update(), Some(AutoUpdate::FollowPage));
         tools.set_expanded_at(true, start);
         assert_eq!(tools.take_auto_update(), None);
         tools.page_changed_at(start);
-        assert!(tools.waiting_for_page(start + Duration::from_millis(649), false));
-        assert!(!tools.waiting_for_page(start + Duration::from_millis(650), false));
-        tools.set_expanded_at(true, start);
-        assert_eq!(tools.take_auto_update(), None);
+        assert!(!tools.waiting_for_page(start, false));
+        assert_eq!(tools.take_auto_update(), Some(AutoUpdate::FollowPage));
     }
 
     #[test]
