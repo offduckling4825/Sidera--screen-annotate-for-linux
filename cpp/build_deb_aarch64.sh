@@ -1,14 +1,14 @@
 #!/bin/bash
 # arm64 deb 打包脚本
 # 用法: ./build_deb_aarch64.sh
-# 产物: rust/dist/sidera-cpp_3.3-Electro-alpha_arm64.deb
+# 产物: rust/dist/sidera-cpp_3.3-Electro-rc.1_arm64.deb
 
 set -e
 cd "$(dirname "$0")"
 
 BINARY="annotate_aarch64"
 PKG_NAME="sidera"
-VERSION="${SIDERA_VERSION:-3.3-Electro-alpha}"
+VERSION="${SIDERA_VERSION:-3.3-Electro-rc.1}"
 dpkg --validate-version "$VERSION" || exit 1
 [[ "$VERSION" != */* && "$VERSION" != *[[:space:]]* ]] || exit 1
 ARCH="arm64"
