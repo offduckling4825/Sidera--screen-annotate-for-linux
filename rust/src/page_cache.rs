@@ -74,15 +74,96 @@ pub struct PageCache {
     previews: Option<BTreeMap<i32, Pixmap>>,
     directory: Option<PathBuf>,
     budget: usize,
+    /// Experimental preview cache: keep `centre ± radius` raw in memory.
+    window: Option<(i32, i32)>,
+    /// Fixed directory for pages pushed out of the window.
+    fixed: Option<PathBuf>,
 }
 impl Default for PageCache {
-    fn default() -> Self { Self { pages: BTreeMap::new(), hot: VecDeque::new(), previews: None, directory: None, budget: 32 * 1024 * 1024 } }
+    fn default() -> Self { Self { pages: BTreeMap::new(), hot: VecDeque::new(), previews: None, directory: None, budget: 32 * 1024 * 1024, window: None, fixed: None } }
 }
 impl PageCache {
     pub fn with_previews() -> Self {
         let mut cache = Self::default();
         cache.previews = Some(BTreeMap::new());
         cache
+    }
+
+    /// Per-session cache directory under a fixed root. A new run never wipes a
+    /// live instance's files; directories whose process is gone are removed.
+    pub fn fixed_dir(sub: &str) -> Option<PathBuf> {
+        static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        let root = ROOT.get_or_init(|| {
+            #[cfg(test)]
+            let base = std::env::temp_dir().join("sidera-test-pages");
+            #[cfg(not(test))]
+            let base = dirs::cache_dir()?.join("sidera/pages");
+            fs::create_dir_all(&base).ok()?;
+            #[cfg(all(not(test), unix))]
+            if let Ok(entries) = fs::read_dir(&base) {
+                for entry in entries.flatten() {
+                    let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+                    else { continue };
+                    if pid != std::process::id()
+                        && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                        let _ = fs::remove_dir_all(entry.path());
+                    }
+                }
+            }
+            let session = base.join(std::process::id().to_string());
+            let _ = fs::remove_dir_all(&session);
+            fs::create_dir_all(&session).ok()?;
+            Some(session)
+        }).as_ref()?.clone();
+        let dir = root.join(sub);
+        fs::create_dir_all(&dir).ok()?;
+        Some(dir)
+    }
+
+    pub fn with_fixed_dir(sub: &str) -> Self {
+        let mut cache = Self::default();
+        cache.fixed = Self::fixed_dir(sub);
+        cache
+    }
+
+    pub fn with_previews_and_fixed_dir(sub: &str) -> Self {
+        let mut cache = Self::with_previews();
+        cache.fixed = Self::fixed_dir(sub);
+        cache
+    }
+
+    /// Keep `centre ± radius` pages raw in memory; everything else goes to the
+    /// fixed directory. `clear_window` returns to the budget-based policy.
+    pub fn set_window(&mut self, centre: i32, radius: i32) {
+        self.window = Some((centre, radius.max(0)));
+        self.evict_outside_window();
+    }
+
+    pub fn clear_window(&mut self) { self.window = None; }
+
+    fn in_window(&self, page: i32) -> bool {
+        self.window.is_some_and(|(centre, radius)| (page - centre).abs() <= radius)
+    }
+
+    fn evict_outside_window(&mut self) {
+        let Some((centre, radius)) = self.window else { return };
+        let outside: Vec<i32> = self.pages.keys().copied()
+            .filter(|page| (page - centre).abs() > radius).collect();
+        for page in outside {
+            self.hot.retain(|queued| *queued != page);
+            if let Some(Snapshot::Raw(pixmap)) = self.pages.remove(&page) {
+                account_sub(pixmap.data().len());
+                let snapshot = match self.fixed.as_ref() {
+                    Some(dir) => match write_snapshot(dir, page, &pixmap) {
+                        Ok(path) => Snapshot::File(path),
+                        Err(_) => encode_snapshot(pixmap),
+                    },
+                    None => encode_snapshot(pixmap),
+                };
+                account_add(snapshot_len(&snapshot));
+                self.pages.insert(page, snapshot);
+            }
+        }
     }
     pub fn preview(&self, page: i32) -> Option<&Pixmap> {
         self.previews.as_ref()?.get(&page)
@@ -147,17 +228,32 @@ impl PageCache {
             account_add(preview.data().len());
             previews.insert(page, preview);
         }
-        // 1080p/2K keep two raw pages; a 4K page keeps one (see MAX_RAW_PAGE);
-        // anything larger is compressed so peak memory stays bounded.
         let raw = pixmap.data().len();
-        let slots = if !raw_pages_enabled() || raw == 0 || raw > MAX_RAW_PAGE {
-            0
-        } else if raw.saturating_mul(2) <= self.budget {
-            2
+        let (snapshot, slots) = if self.window.is_some() {
+            // Window mode: the current ± radius stays raw; the rest goes to the
+            // fixed directory so it can come back without a re-encode.
+            if self.in_window(page) {
+                (Snapshot::Raw(pixmap), 0)
+            } else if let Some(dir) = self.fixed.as_ref() {
+                match write_snapshot(dir, page, &pixmap) {
+                    Ok(path) => (Snapshot::File(path), 0),
+                    Err(_) => (encode_snapshot(pixmap), 0),
+                }
+            } else {
+                (encode_snapshot(pixmap), 0)
+            }
         } else {
-            1
+            // 1080p/2K keep two raw pages; a 4K page keeps one (see MAX_RAW_PAGE);
+            // anything larger is compressed so peak memory stays bounded.
+            let slots = if !raw_pages_enabled() || raw == 0 || raw > MAX_RAW_PAGE {
+                0
+            } else if raw.saturating_mul(2) <= self.budget {
+                2
+            } else {
+                1
+            };
+            (if slots > 0 { Snapshot::Raw(pixmap) } else { encode_snapshot(pixmap) }, slots)
         };
-        let snapshot = if slots > 0 { Snapshot::Raw(pixmap) } else { encode_snapshot(pixmap) };
         account_add(snapshot_len(&snapshot));
         self.pages.insert(page, snapshot);
         if slots > 0 { self.hot.push_back(page); }
@@ -213,6 +309,18 @@ impl PageCache {
         Err(std::io::Error::other("无法创建独立缓存目录"))
     }
 }
+fn write_snapshot(dir: &std::path::Path, page: i32, pixmap: &Pixmap) -> std::io::Result<PathBuf> {
+    let mut data = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(&mut data,
+        image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub);
+    encoder.write_image(pixmap.data(), pixmap.width(), pixmap.height(),
+        image::ExtendedColorType::Rgba8)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let path = dir.join(format!("page-{page}.png"));
+    crate::persistence::atomic_write(&path, &data)?;
+    Ok(path)
+}
+
 fn encode_snapshot(pixmap: Pixmap) -> Snapshot {
     let mut data = Vec::new();
     // Encode the premultiplied bytes verbatim, unlike exported PNGs; restore
@@ -285,6 +393,39 @@ mod tests {
         cache.insert(1, Pixmap::new(10, 10).unwrap());
         cache.clear();
         assert!(cache.preview(1).is_none());
+    }
+
+    #[test]
+    fn preview_window_keeps_neighbours_raw_and_spills_the_rest() {
+        let mut cache = PageCache::with_fixed_dir("test-window");
+        cache.set_window(5, 1);
+        for page in 1..=8 {
+            cache.insert(page as i32, Pixmap::new(16, 16).unwrap());
+        }
+        for page in [4, 5, 6] {
+            let kind = match cache.pages.get(&page) {
+                Some(Snapshot::Raw(_)) => "raw",
+                Some(Snapshot::Png(_)) => "png",
+                Some(Snapshot::File(_)) => "file",
+                None => "missing",
+            };
+            assert!(kind == "raw", "page {page} is {kind}, window {:?}", cache.window);
+        }
+        for page in [1, 2, 3, 7, 8] {
+            assert!(matches!(cache.pages.get(&page), Some(Snapshot::File(_))),
+                "page {page} should be on disk");
+        }
+        assert!(cache.take(2).is_some(), "an evicted page must come back from disk");
+        cache.set_window(7, 1);
+        assert!(matches!(cache.pages.get(&6), Some(Snapshot::Raw(_))),
+            "a page still inside the new window stays raw");
+        assert!(matches!(cache.pages.get(&5), Some(Snapshot::File(_))),
+            "a page leaving the window is written to disk");
+        // Re-saving a disk page inside the window brings it back to memory.
+        assert!(cache.take(7).is_some());
+        cache.insert(7, Pixmap::new(16, 16).unwrap());
+        assert!(matches!(cache.pages.get(&7), Some(Snapshot::Raw(_))));
+        cache.clear();
     }
 
     #[test]

@@ -1327,7 +1327,7 @@ fn apply_slider(app: &mut App, id: ui::SliderId, v: f32) {
         }
         ui::SliderId::Scale => {
             // Keep exact percent steps stable across pixel rounding and saved settings.
-            app.sb_scale = (f64::from(v) * 100.0).round().clamp(60.0, 140.0) / 100.0;
+            app.sb_scale = (f64::from(v) * 100.0).round().clamp(50.0, 140.0) / 100.0;
         }
         ui::SliderId::StartupDelay => {
             app.startup_delay = (v.round() as i32).clamp(
@@ -1340,6 +1340,10 @@ fn apply_slider(app: &mut App, id: ui::SliderId, v: f32) {
         }
         ui::SliderId::EraseScale => {
             app.large_erase_scale10 = (v * 10.0).round().clamp(8.0, 25.0) as i32;
+        }
+        ui::SliderId::PreviewPages => {
+            app.preview_cache_pages = v.round().clamp(1.0, 5.0) as i32;
+            app.update_preview_cache_window();
         }
     }
 }
@@ -1509,6 +1513,14 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             if !old { app.settings_ui.scroll_access.request(false); }
             app::save_settings(app);
             apply_input_shape(rt, app);
+            rt.redraw_full(app);
+        }
+        SetHit::PreviewCache => {
+            let old = app.preview_cache_enabled;
+            app.settings_ui.begin_toggle(ui::Control::Setting(hit), old);
+            app.preview_cache_enabled = !old;
+            app.update_preview_cache_window();
+            app::save_settings(app);
             rt.redraw_full(app);
         }
         #[cfg(unix)]
@@ -3038,9 +3050,17 @@ fn tick_thumbnails(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     let Some(picker) = app.page_picker.as_ref() else { return };
     let page_picker::Source::Wps(epoch) = picker.source else { return };
     let page = picker.selected();
-    let key = (epoch, page);
-    if app.thumbs.contains_key(&key) { return; }
     if picker.dragging() { return; }
+    // With the experimental preview cache on, prefetch the neighbouring
+    // thumbnails while the picker is open; otherwise only the selected page.
+    let radius = if app.preview_cache_enabled { app.preview_cache_pages.clamp(1, 5) } else { 0 };
+    let mut wanted: Vec<i32> = (page - radius..=page + radius)
+        .filter(|p| *p >= 1 && *p <= picker.total)
+        .filter(|p| !app.thumbs.contains_key(&(epoch, *p)))
+        .collect();
+    wanted.sort_by_key(|p| (p - page).abs());
+    let Some(target) = wanted.first().copied() else { return };
+    let key = (epoch, target);
     if app.thumb_target != Some(key) {
         app.thumb_target = Some(key);
         app.thumb_target_at = now;
@@ -3050,9 +3070,9 @@ fn tick_thumbnails(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     let Some(w) = wps else { return; };
     let dir = std::env::temp_dir().join("sidera-thumbs");
     if std::fs::create_dir_all(&dir).is_err() { return; }
-    let path = dir.join(format!("{}-{}-{}.png", std::process::id(), epoch, page));
-    if w.enqueue(&format!("THUMB {page} {}", path.display())) {
-        app.thumb_waiting = Some((epoch, page, path.to_string_lossy().into_owned()));
+    let path = dir.join(format!("{}-{}-{}.png", std::process::id(), epoch, target));
+    if w.enqueue(&format!("THUMB {target} {}", path.display())) {
+        app.thumb_waiting = Some((epoch, target, path.to_string_lossy().into_owned()));
     }
 }
 

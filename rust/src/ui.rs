@@ -83,6 +83,7 @@ pub enum SetHit {
     FadeToolbarDuringShow,
     ToolbarIconsOnly,
     DocumentScroll,
+    PreviewCache,
     #[cfg(unix)]
     EnableScrollAccess,
     WpsRemove,
@@ -105,6 +106,7 @@ pub enum SliderId {
     StartupDelay,
     Threshold,
     EraseScale,
+    PreviewPages,
 }
 
 impl SliderId {
@@ -117,6 +119,7 @@ impl SliderId {
             Self::StartupDelay => crate::app::DEFAULT_STARTUP_DELAY as f32,
             Self::Threshold => crate::app::DEFAULT_LARGE_TOUCH_THRESHOLD as f32,
             Self::EraseScale => crate::app::DEFAULT_LARGE_ERASE_SCALE10 as f32 / 10.0,
+            Self::PreviewPages => 3.0,
         }
     }
 }

@@ -40,7 +40,7 @@ fn quit_rect(app:&App)->R {
 }
 fn count(app:&App)->usize {match app.settings_ui.tab {
     Tab::Appearance=>7,Tab::General=>6,Tab::Addins=>3,Tab::About=>5,
-    Tab::Experimental=>1+usize::from(cfg!(unix) && app.document_scroll_enabled),
+    Tab::Experimental=>3+usize::from(cfg!(unix) && app.document_scroll_enabled),
 }}
 fn addins_notice_rect(app:&App)->Option<R> {
     if app.settings_ui.tab!=Tab::Addins {return None;}
@@ -89,10 +89,11 @@ pub fn controls(app:&App)->Vec<(SetHit,R)> {
         }
         Tab::Experimental=>{
             if let Some(r)=row(app,0){out.push((SetHit::DocumentScroll,r));}
+            if let Some(r)=row(app,1){out.push((SetHit::PreviewCache,r));}
             #[cfg(unix)]
             if app.document_scroll_enabled && app.settings_ui.scroll_access.enabled!=Some(true)
                 && !app.settings_ui.scroll_access.busy() {
-                if let Some(r)=row(app,1){out.push((SetHit::EnableScrollAccess,r));}
+                if let Some(r)=row(app,3){out.push((SetHit::EnableScrollAccess,r));}
             }
         }
         Tab::General=>for (hit,i) in [(SetHit::Autostart,0),(SetHit::ProcessBlock,5)] {if let Some(r)=row(app,i){out.push((hit,r));}},
@@ -119,6 +120,8 @@ pub fn sliders(app:&App)->Vec<SliderDef> {
         Tab::Appearance=>vec![(SliderId::Alpha,2,30.0,255.0,app.sidebar_alpha as f32,1.0,false),
             (SliderId::Scale,3,0.5,1.4,app.sb_scale as f32,0.01,true),
             (SliderId::Position,4,0.0,100.0,value_input::position(app),1.0,false)],
+        Tab::Experimental if app.preview_cache_enabled => vec![
+            (SliderId::PreviewPages,2,1.0,5.0,app.preview_cache_pages as f32,1.0,false)],
         Tab::General=>vec![(SliderId::StartupDelay,1,5.0,20.0,app.startup_delay as f32,1.0,false),
             (SliderId::AutoExpand,2,1.0,20.0,app.sidebar_expand_minutes as f32,1.0,false),
             (SliderId::Threshold,3,20.0,260.0,app.large_touch_threshold as f32,10.0,false),
@@ -275,8 +278,13 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
                     card(ctx,fonts,r,"长页面连续滚动",detail,62);
                     toggle(ctx,app,r,ui::Control::Setting(SetHit::DocumentScroll),app.document_scroll_enabled);
                 },
-                #[cfg(unix)]
                 (Tab::Experimental,1)=>{
+                    let detail=if r.w>=460 {"当前页前后各保留几页原图，其余写入 ~/.cache/sidera/pages"} else {"保留前后页原图，其余写磁盘"};
+                    card(ctx,fonts,r,"页面预览缓存",detail,86);
+                    toggle(ctx,app,r,ui::Control::Setting(SetHit::PreviewCache),app.preview_cache_enabled);
+                },
+                #[cfg(unix)]
+                (Tab::Experimental,3)=>{
                     let access=&app.settings_ui.scroll_access;
                     let enabled=access.enabled==Some(true);
                     let action=R {x:r.x+r.w-82,y:r.y+(r.h-32)/2,w:70,h:32};
@@ -301,8 +309,8 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
         }
         for s in sliders(app) {
             let spec=value_input::spec(app,Target::Setting(s.id));let compact=body.w<460;
-            let detail=match s.id {SliderId::AutoExpand=>"收起后等待 1–20 分钟，默认 2 分钟".into(),SliderId::Position=>"从顶部到下方 · 也可拖动工具栏".into(),_=>format!("{}–{} {}",spec.min,spec.max,spec.unit)};
-            let index=match s.id {SliderId::Alpha=>2,SliderId::Scale=>3,SliderId::Position=>4,SliderId::StartupDelay=>1,SliderId::AutoExpand=>2,SliderId::Threshold=>3,SliderId::EraseScale=>4};
+            let detail=match s.id {SliderId::AutoExpand=>"收起后等待 1–20 分钟，默认 2 分钟".into(),SliderId::Position=>"从顶部到下方 · 也可拖动工具栏".into(),SliderId::PreviewPages=>"当前页前后各保留 1–5 页，默认 3 页".into(),_=>format!("{}–{} {}",spec.min,spec.max,spec.unit)};
+            let index=match s.id {SliderId::Alpha=>2,SliderId::Scale=>3,SliderId::Position=>4,SliderId::StartupDelay=>1,SliderId::AutoExpand=>2,SliderId::Threshold=>3,SliderId::EraseScale=>4,SliderId::PreviewPages=>2};
             let r=row(app,index).unwrap();
             if compact {text(ctx,fonts,s.label,R {x:r.x+12,y:r.y,w:r.w-24,h:22},15.0,palette.text);}else{card(ctx,fonts,r,s.label,&detail,286);}
             ctx.fill_round(s.track,1.5,c(palette.border));let x=s.track.x+(s.track.w as f32*s.t()).round() as i32;

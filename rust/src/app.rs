@@ -222,6 +222,9 @@ pub struct App {
     pub fade_toolbar_during_show: bool,
     pub toolbar_icons_only: bool,
     pub document_scroll_enabled: bool,
+    /// Experimental: keep the neighbouring pages raw in memory for fast preview.
+    pub preview_cache_enabled: bool,
+    pub preview_cache_pages: i32,
     pub(crate) scroll_rail: crate::document_scroll::Rail,
     pub(crate) screenshot_feedback: crate::toolbar::ScreenshotFeedback,
     pub(crate) presentation_fade: crate::toolbar::PresentationFade,
@@ -387,6 +390,8 @@ impl App {
             fade_toolbar_during_show: false,
             toolbar_icons_only: false,
             document_scroll_enabled: false,
+            preview_cache_enabled: false,
+            preview_cache_pages: 3,
             scroll_rail: Default::default(),
             screenshot_feedback: Default::default(),
             presentation_fade: Default::default(),
@@ -410,8 +415,8 @@ impl App {
             presentation_action: crate::ui::PresentationAction::Escape,
             presentation_transition: crate::toolbar::PresentationTransition::default(),
             touch_frame_contacts: 0,
-            slide_cache: PageCache::default(),
-            whiteboard_cache: PageCache::with_previews(),
+            slide_cache: PageCache::with_fixed_dir("slide"),
+            whiteboard_cache: PageCache::with_previews_and_fixed_dir("board"),
             current_slide: 1,
             saved_slide: 1,
             whiteboard_slide: 1,
@@ -988,6 +993,18 @@ impl App {
         }
         self.clear_undo();
         self.follow_page_after_dwell();
+        self.update_preview_cache_window();
+    }
+
+    /// Apply the experimental preview window to both page caches. Called after
+    /// every page load and when the setting changes.
+    pub(crate) fn update_preview_cache_window(&mut self) {
+        let centre = self.current_slide;
+        let radius = self.preview_cache_pages.clamp(1, 5);
+        let enabled = self.preview_cache_enabled;
+        for cache in [&mut self.slide_cache, &mut self.whiteboard_cache] {
+            if enabled { cache.set_window(centre, radius); } else { cache.clear_window(); }
+        }
     }
 
     /// Store the active guide into the current whiteboard page.
@@ -1243,6 +1260,10 @@ fn parse_settings(app: &mut App, content: &str) {
             "fadeToolbarDuringShow" => app.fade_toolbar_during_show = v == "1",
             "toolbarIconsOnly" => app.toolbar_icons_only = v == "1",
             "documentScroll" => app.document_scroll_enabled = v == "1",
+            "previewCacheEnabled" => app.preview_cache_enabled = v == "1",
+            "previewCachePages" => {
+                if let Ok(n) = v.parse::<i32>() { app.preview_cache_pages = n.clamp(1, 5); }
+            }
             "whiteboardDots" | "whiteboardDotSize" => {}
             "processBlock" => app.process_block_enabled = v == "1",
             // Pen choices last only for this session; ignore values saved by older versions.
@@ -1286,7 +1307,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1296,6 +1317,8 @@ fn serialize_settings(app: &App) -> String {
         u8::from(app.fade_toolbar_during_show),
         u8::from(app.toolbar_icons_only),
         u8::from(app.document_scroll_enabled),
+        u8::from(app.preview_cache_enabled),
+        app.preview_cache_pages.clamp(1, 5),
         if app.process_block_enabled { 1 } else { 0 },
         app.cur_eraser,
         app.large_touch_threshold as i32,

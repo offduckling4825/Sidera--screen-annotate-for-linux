@@ -180,7 +180,9 @@ fn document_scroll_settings_entry_is_reachable_in_short_and_narrow_windows() {
             app.settings_ui.scroll_access = Default::default();
             app.settings_ui.scroll_access.enabled = Some(false);
             let layout = settings_panel::layout(&app);
-            app.settings_page = 1 / layout.rows;
+            // The accessibility row moved to index 3 when the preview cache row
+            // was added; open the page that contains it.
+            app.settings_page = (3 / layout.rows).min(layout.pages.saturating_sub(1));
             let (_, r) = ui::settings_controls(&app).into_iter()
                 .find(|(key, _)| *key == SetHit::EnableScrollAccess).unwrap();
             assert_eq!(ui::control_at(&app, r.x+r.w-42, r.y+r.h/2),

@@ -30,6 +30,7 @@ pub fn spec(app: &App, target: Target) -> Spec {
         Setting(SliderId::AutoExpand)=>("自动展开时间",1.0,20.0,0,"分钟",app.sidebar_expand_minutes as f32),
         Setting(SliderId::Threshold)=>("大触点阈值",20.0,260.0,0,"px",app.large_touch_threshold as f32),
         Setting(SliderId::EraseScale)=>("大触点橡皮倍率",0.8,2.5,1,"×",app.large_erase_scale10 as f32/10.0),
+        Setting(SliderId::PreviewPages)=>("前后页数",1.0,5.0,0,"页",app.preview_cache_pages as f32),
         Page=>("跳转页码",1.0,app.page_picker.as_ref().map_or(1,|p|p.total) as f32,0,"页",app.page_picker.as_ref().map_or(1,|p|p.selected()) as f32),
         Hue=>("色相 H",0.0,360.0,1,"°",app.settings_ui.picker.as_ref().map_or(0.0,|p|p.hue*360.0)),
         Saturation=>("饱和度 S",0.0,100.0,1,"%",app.settings_ui.picker.as_ref().map_or(0.0,|p|p.saturation*100.0)),
