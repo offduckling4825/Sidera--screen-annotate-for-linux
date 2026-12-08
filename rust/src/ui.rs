@@ -83,6 +83,7 @@ pub enum SetHit {
     FadeToolbarDuringShow,
     ToolbarIconsOnly,
     DocumentScroll,
+    PreviewCache,
     #[cfg(unix)]
     EnableScrollAccess,
     WpsRemove,
@@ -105,6 +106,7 @@ pub enum SliderId {
     StartupDelay,
     Threshold,
     EraseScale,
+    PreviewPages,
 }
 
 impl SliderId {
@@ -117,6 +119,7 @@ impl SliderId {
             Self::StartupDelay => crate::app::DEFAULT_STARTUP_DELAY as f32,
             Self::Threshold => crate::app::DEFAULT_LARGE_TOUCH_THRESHOLD as f32,
             Self::EraseScale => crate::app::DEFAULT_LARGE_ERASE_SCALE10 as f32 / 10.0,
+            Self::PreviewPages => 3.0,
         }
     }
 }
@@ -124,7 +127,7 @@ impl SliderId {
 pub use crate::toolbar::PresentationAction;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PagePickerHit { Wheel, Input, Cancel, Jump }
+pub enum PagePickerHit { Wheel, Input, Thumb, Cancel, Jump }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WhiteboardControl {
@@ -955,7 +958,14 @@ fn page_wheel_width(body: R) -> i32 { (body.w / 4).clamp(52, 76).min(body.w) }
 pub fn page_picker_thumb_rect(app: &App) -> R {
     let body = page_picker_body(page_picker_rect(app));
     if !app.page_preview_enabled() { return R { w: 0, h: 0, ..body }; }
-    R { w: (body.w - page_wheel_width(body) - 10).max(1), ..body }
+    // Mirror with the popup side: the wheel stays next to the sidebar, the
+    // preview sits on the screen side.
+    let w = (body.w - page_wheel_width(body) - 10).max(1);
+    if app.popup_on_right {
+        R { w, ..body }
+    } else {
+        R { x: body.x + page_wheel_width(body) + 10, w, ..body }
+    }
 }
 
 pub fn page_picker_control_rect(app: &App, hit: PagePickerHit) -> R {
@@ -966,12 +976,15 @@ pub fn page_picker_control_rect(app: &App, hit: PagePickerHit) -> R {
     match hit {
         PagePickerHit::Wheel if app.page_preview_enabled() => {
             let w = page_wheel_width(body);
-            R { x: body.x + body.w - w, w, ..body }
+            let x = if app.popup_on_right { body.x + body.w - w } else { body.x };
+            R { x, w, ..body }
         }
         PagePickerHit::Wheel => body,
+        PagePickerHit::Thumb => page_picker_thumb_rect(app),
         PagePickerHit::Input => {
             let w = (p.w - 106).clamp(60, 150).min(body.w);
-            R { x: body.x + body.w - w, y: p.y + 2, w, h: (body.y - p.y - 4).max(1) }
+            let x = if app.popup_on_right { body.x + body.w - w } else { body.x };
+            R { x, y: p.y + 2, w, h: (body.y - p.y - 4).max(1) }
         }
         PagePickerHit::Cancel => footer,
         PagePickerHit::Jump => R { x: body.x + body.w - width, ..footer },
@@ -979,7 +992,8 @@ pub fn page_picker_control_rect(app: &App, hit: PagePickerHit) -> R {
 }
 
 pub fn page_picker_hit(app: &App, x: i32, y: i32) -> Option<PagePickerHit> {
-    [PagePickerHit::Wheel, PagePickerHit::Input, PagePickerHit::Cancel, PagePickerHit::Jump].into_iter()
+    [PagePickerHit::Wheel, PagePickerHit::Input, PagePickerHit::Thumb,
+     PagePickerHit::Cancel, PagePickerHit::Jump].into_iter()
         .find(|hit| page_picker_control_rect(app, *hit).contains(x, y))
 }
 
@@ -2019,11 +2033,20 @@ fn draw_page_picker_content(app: &App, fonts: &Fonts, ctx: &mut Ctx) {
     let error = app.settings_ui.editor.as_ref()
         .filter(|e| e.target == crate::value_input::Target::Page && !e.error.is_empty());
     let heading = if let Some(editor) = error { editor.error.as_str() } else { "选页" };
-    let room = (input.x - p.x - 22).max(1) as f32;
+    let room = if app.popup_on_right {
+        (input.x - p.x - 22).max(1)
+    } else {
+        (p.x + p.w - (input.x + input.w) - 22).max(1)
+    } as f32;
     let nominal = if error.is_some() { 13.0 } else { 17.0 };
     let size = nominal * (room / fonts.text_width(heading, nominal).max(1.0)).min(1.0);
     let baseline = input.y as f32 + (input.h as f32 + size * 0.72) / 2.0;
-    ctx.text(fonts, heading, (p.x + 15) as f32, baseline, size, c(if error.is_some() { palette.danger } else { palette.text }));
+    let x = if app.popup_on_right {
+        p.x as f32 + 15.0
+    } else {
+        (p.x + p.w) as f32 - 15.0 - fonts.text_width(heading, size)
+    };
+    ctx.text(fonts, heading, x, baseline, size, c(if error.is_some() { palette.danger } else { palette.text }));
     let suffix = format!(" / {}", picker.total);
     let size = 16.0 * ((input.w - 10).max(1) as f32 / fonts.text_width(&format!("{}{suffix}", picker.total), 16.0).max(1.0)).min(1.0);
     crate::value_input::draw_value(app, fonts, ctx, crate::value_input::Target::Page, input, size, "", &suffix);
