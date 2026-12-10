@@ -1,6 +1,6 @@
 # 更新记录
 
-## 未发布 · 可选 wgpu 渲染（2026-12-10）
+## 3.3-Electro-rc.2 · 可选 wgpu 渲染（2026-12-10）
 
 - 新增可选 GPU 渲染：Linux 启动时按 Vulkan → OpenGL 探测，白板背景、坐标系网格与圆锥曲线由 wgpu 绘制；探测或 surface 失败时自动回退 tiny-skia CPU。
 - 笔迹、文字、工具栏、设置与页缓存仍由 tiny-skia 维护，GPU 只负责白板图形与合成上屏。
@@ -8,6 +8,7 @@
 - 修复 Wayland 分数缩放（如 niri 1.5x）下 GPU 覆盖层被放大、鼠标与点击位置错位的问题。
 - 运行时仍只硬依赖 `libc6` 与 `libgcc-s1`；`libvulkan1`、`libegl1` 作为 DEB `Recommends` / Arch、RPM 可选依赖。
 - Windows 暂未接入，继续使用 tiny-skia；KX-7000 的 DX12/DComp 路径留待后续。
+- 版本号改为 `3.3-Electro-rc.2`。
 
 记录本仓库 `main` 分支的用户可见变化。上游发行版请查看[原项目](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)。
 

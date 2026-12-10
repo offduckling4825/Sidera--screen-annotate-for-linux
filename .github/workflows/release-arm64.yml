@@ -7,7 +7,7 @@ on:
       release_tag:
         description: Existing Sidera release tag
         required: true
-        default: v3.3-Electro-rc.1
+        default: v3.3-Electro-rc.2
         type: string
       runner_image:
         description: Native ARM64 build system (also determines the library baseline)

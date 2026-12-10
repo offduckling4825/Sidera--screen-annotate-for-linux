@@ -11,14 +11,26 @@
 #
 # 产物：
 #   target/container-amd64/release/sidera（低 glibc 二进制）
-#   <repo>/rust/dist/sidera_3.3-Electro-rc.1_amd64.deb
-#   rust/dist/sidera-3.3-Electro.rc.1.x86_64.rpm
-#   rust/dist/sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
+#   <repo>/rust/dist/sidera_3.3-Electro-rc.2_amd64.deb
+#   rust/dist/sidera-3.3-Electro.rc.2.x86_64.rpm
+#   rust/dist/sidera-3.3_electro_rc.2-1-x86_64.pkg.tar.zst
 # ============================================================
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
+TOOLCHAIN="${SIDERA_RUST_TOOLCHAIN:-1.93.1}"
+HOST_TRIPLE=x86_64-unknown-linux-gnu
+REPO="$(cd "$HERE/.." && pwd)"
+if [ -n "${RUSTUP_HOME:-}" ]; then
+  RUSTUP_HOME_EFFECTIVE="$RUSTUP_HOME"
+elif [ -d "$REPO/.toolchains/rustup/toolchains/$TOOLCHAIN-$HOST_TRIPLE" ]; then
+  RUSTUP_HOME_EFFECTIVE="$REPO/.toolchains/rustup"
+elif [ -d "$HOME/.rustup/toolchains/$TOOLCHAIN-$HOST_TRIPLE" ]; then
+  RUSTUP_HOME_EFFECTIVE="$HOME/.rustup"
+else
+  RUSTUP_HOME_EFFECTIVE="$HOME/.rustup"
+fi
 
 NO_PKG=0
 if [ "$1" = "--no-pkg" ] || [ "$1" = "--no-deb" ]; then
@@ -28,9 +40,9 @@ fi
 # ---------- 依赖检查 ----------
 miss=0
 command -v bwrap >/dev/null 2>&1 || { echo "缺少 bwrap"; miss=1; }
-if [ ! -d "$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu" ]; then
-  echo "缺少 Rust 工具链 stable-x86_64-unknown-linux-gnu"
-  echo "  rustup toolchain install stable-x86_64-unknown-linux-gnu --profile minimal"
+if [ ! -d "$RUSTUP_HOME_EFFECTIVE/toolchains/$TOOLCHAIN-$HOST_TRIPLE" ]; then
+  echo "缺少 Rust 工具链 $TOOLCHAIN-$HOST_TRIPLE（RUSTUP_HOME=$RUSTUP_HOME_EFFECTIVE）"
+  echo "  rustup toolchain install $TOOLCHAIN-$HOST_TRIPLE --profile minimal"
   miss=1
 fi
 if [ ! -d "$HERE/../amd64-sysroot" ]; then
@@ -66,9 +78,9 @@ if [ "$NO_PKG" -eq 0 ]; then
 
   echo ""
   echo "========== 产物 =========="
-  for f in "dist/sidera_3.3-Electro-rc.1_amd64.deb" \
-           dist/sidera-3.3-Electro.rc.1.x86_64.rpm \
-           dist/sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst; do
+  for f in "dist/sidera_3.3-Electro-rc.2_amd64.deb" \
+           dist/sidera-3.3-Electro.rc.2.x86_64.rpm \
+           dist/sidera-3.3_electro_rc.2-1-x86_64.pkg.tar.zst; do
     [ -f "$f" ] && ls -lh "$f"
   done
 else

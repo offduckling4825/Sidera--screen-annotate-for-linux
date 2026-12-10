@@ -1,7 +1,7 @@
 Name:           sidera
 Version:        3.3
 # RPM 的 Version/Release 字段用 '-' 分隔，故用 '.' 表示版本里的 '-'。
-Release:        Electro.rc.1
+Release:        Electro.rc.2
 Summary:        Linux 屏幕批注与教学演示工具（Rust，X11/Wayland，WPS 联动）
 
 License:        GPL-3.0-only
@@ -75,6 +75,9 @@ fi
 udevadm control --reload-rules 2>/dev/null || :
 
 %changelog
+* Thu Dec 10 2026 Carl_Jin <user@localhost> - 3.3-2
+- 3.3-Electro-rc.2：可选 wgpu 渲染、Wayland 分数缩放修复与渲染延迟优化。
+
 * Tue Dec 08 2026 Carl_Jin <user@localhost> - 3.3-1
 - 3.3-Electro-rc.1：翻页立即开合、页面预览镜像与点击跳页、实验性页面缓存。
 
