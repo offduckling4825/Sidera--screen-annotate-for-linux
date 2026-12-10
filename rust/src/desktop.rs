@@ -425,6 +425,20 @@ impl Desktop {
         self.outputs.values().any(|output| output.app.settings_ui.animating())
     }
 
+    /// True while the overlay needs the short frame interval (drawing, dragging
+    /// a control, or opening a panel). Wayland otherwise idles at ~60 Hz.
+    pub fn needs_fast_frames(&self) -> bool {
+        self.outputs.values().any(|output| {
+            output.app.is_drawing
+                || output.ip.dragging
+                || output.ip.slider.is_some()
+                || output.ip.wb_slider.is_some()
+                || output.ip.wb_handle.is_some()
+                || output.ip.pending_ui.is_some()
+                || output.ip.wb_lasso
+        })
+    }
+
     pub fn tick(&mut self) {
         if self.outputs.values().any(|o| !o.launch_pending && o.app.canvas.width() > 1) { self.starting = false; }
         let window_inputs: Vec<_> = self.outputs.iter_mut()

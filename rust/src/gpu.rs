@@ -613,7 +613,9 @@ fn create_presenter(
             config.format = format;
             config.alpha_mode = alpha_mode;
             config.present_mode = wgpu::PresentMode::AutoVsync;
-            config.desired_maximum_frame_latency = 2;
+            // One frame in flight is enough for an annotation overlay and keeps
+            // the pen from trailing behind the pointer by an extra refresh.
+            config.desired_maximum_frame_latency = 1;
             config.width = width;
             config.height = height;
             surface.configure(&device, &config);

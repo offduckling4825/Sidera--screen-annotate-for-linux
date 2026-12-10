@@ -460,12 +460,9 @@ pub fn run(prepared:PreparedWayland,fonts:Fonts,icon:Option<Pixmap>,icon_big:Opt
         let frame_started = std::time::Instant::now();
         state.desktop.tick();
         let _ = state.conn.flush();
-        let interval = Duration::from_millis(16);
-        TimeoutAction::ToDuration(if state.desktop.settings_animating() {
-            interval.saturating_sub(frame_started.elapsed())
-        } else {
-            interval
-        })
+        let fast = state.desktop.needs_fast_frames() || state.desktop.settings_animating();
+        let interval = Duration::from_millis(if fast { 4 } else { 16 });
+        TimeoutAction::ToDuration(interval.saturating_sub(frame_started.elapsed()))
     })?;
     event_loop.run(None,&mut state, |_|{})?;
     Ok(())
