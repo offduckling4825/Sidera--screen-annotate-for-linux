@@ -18,7 +18,7 @@ X11 可使用普通入口。GNOME Wayland 原生模式需要以登录桌面的�
 sidera-gnome-install
 ```
 
-安装或更新已加载扩展后，保存工作并注销、重新登录，然后使用“Sidera（GNOME 原生）”。需要兼容路径时选择“Sidera（兼容模式）”。切换前先退出正在运行的 Sidera，细节见 [GNOME 扩展文档](compat/gnome-extension/README.md)。
+该安装器使用 Python 3；DEB 将 `python3` 列为推荐依赖，未安装时主程序仍可正常使用，但无法运行 GNOME 原生扩展安装器。安装或更新已加载扩展后，保存工作并注销、重新登录，然后使用“Sidera（GNOME 原生）”。需要兼容路径时选择“Sidera（兼容模式）”。切换前先退出正在运行的 Sidera，细节见 [GNOME 扩展文档](compat/gnome-extension/README.md)。
 
 不要以 root 启动 Sidera，也不要为排查问题直接替换整套系统图形库。
 

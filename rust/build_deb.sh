@@ -80,7 +80,7 @@ fi
 
 # 固定兜底依赖：仅在无法从 ELF 推导时使用（例如 Arch/Fedora 主机上“容器编译 + 主机打包”）。
 # 它未经实际二进制校验；正式发布仍应在目标架构的 Debian/Ubuntu 上重新打包复核。
-FALLBACK_DEPENDS="libc6 (>= 2.30), libgcc-s1, python3"
+FALLBACK_DEPENDS="libc6 (>= 2.30), libgcc-s1"
 
 DEPS_ERR=""
 if [ -n "${SIDERA_DEB_DEPENDS:-}" ]; then
@@ -232,7 +232,7 @@ Priority: optional
 Architecture: ${DEB_ARCH}
 Maintainer: User <user@localhost>
 Depends: ${DEPENDS}
-Recommends: fonts-noto-cjk, libvulkan1, libegl1, libgles2
+Recommends: fonts-noto-cjk, python3, libvulkan1, libegl1, libgles2
 Suggests: gnome-shell (>= 46), libglib2.0-bin, xdg-desktop-portal
 Description: Sidera 屏幕批注与白板
  支持触屏书写和擦除，可与 WPS 演示同步页码。

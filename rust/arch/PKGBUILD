@@ -15,8 +15,9 @@ pkgdesc="Linux 屏幕批注与教学演示工具（Rust，X11/Wayland，WPS 联�
 arch=('x86_64' 'aarch64')
 url="https://github.com/offduckling4825/Sidera--screen-annotate-for-linux"
 license=('GPL-3.0-only')
-depends=('gcc-libs' 'python')
-optdepends=('vulkan-icd-loader: Vulkan 渲染（可选）'
+depends=('gcc-libs')
+optdepends=('python: GNOME 扩展安装器（可选）'
+            'vulkan-icd-loader: Vulkan 渲染（可选）'
             'libglvnd: OpenGL 渲染（可选）')
 makedepends=('rust')
 install="${pkgname}.install"

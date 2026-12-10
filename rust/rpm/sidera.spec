@@ -14,7 +14,7 @@ Source0:        sidera-files.tar.gz
 
 Requires:       glibc >= 2.30
 Requires:       libgcc
-Requires:       python3
+Recommends:     python3
 Recommends:     vulkan-loader
 Recommends:     libglvnd-egl
 

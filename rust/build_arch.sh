@@ -47,7 +47,7 @@ arch = ${PKG_ARCH}
 license = GPL-3.0-only
 depend = glibc
 depend = gcc-libs
-depend = python
+optdepend = python: GNOME 扩展安装器（可选）
 optdepend = vulkan-icd-loader: Vulkan 渲染（可选）
 optdepend = libglvnd: OpenGL 渲染（可选）
 EOF
