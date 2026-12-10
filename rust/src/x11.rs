@@ -955,6 +955,7 @@ impl X11 {
 // X11 后端实现（Backend trait）
 // ============================================================
 pub struct X11Plat {
+    gpu: RefCell<Option<crate::gpu::Presenter>>,
     pub x11: X11,
     pub win: Window,
     pub gc: Gcontext,
@@ -969,6 +970,9 @@ pub struct X11Plat {
     text_keyboard_grabbed: Cell<bool>,
     key_injector: RefCell<Option<crate::uinput::KeyInjector>>,
     scroll_rail: RefCell<crate::gnome::scroll::CompatRail>,
+    gpu_wanted: bool,
+    gpu_tried: Cell<bool>,
+    board: RefCell<Option<crate::gpu::BoardUniforms>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1003,7 +1007,7 @@ impl X11Plat {
         let _ = self.x11.conn.flush();
     }
 
-    pub fn new(x11: X11, win: Window, gc: Gcontext) -> XResult<Self> {
+    pub fn new(x11: X11, win: Window, gc: Gcontext, gpu_wanted: bool) -> XResult<Self> {
         let refresh_input_regions = x11.uses_mutter_xwayland();
         let (render_win, render_gc) = if refresh_input_regions {
             if x11.argb_depth != 32 {
@@ -1035,9 +1039,34 @@ impl X11Plat {
             text_keyboard_grabbed: Cell::new(false),
             key_injector,
             scroll_rail: Default::default(),
+            gpu: RefCell::new(None),
+            gpu_wanted,
+            gpu_tried: Cell::new(false),
+            board: RefCell::new(None),
         };
         plat.raise_overlays()?;
         Ok(plat)
+    }
+
+    fn ensure_gpu(&self) {
+        if !self.gpu_wanted || self.gpu_tried.replace(true) { return; }
+        let (width, height) = self.physical.get();
+        if width <= 0 || height <= 0 { return; }
+        // Make sure the overlay is already mapped on the server. Creating a
+        // swapchain for a window whose MapWindow request is still queued can
+        // return Invalid surface on XWayland.
+        let _ = xproto::get_input_focus(&self.x11.conn)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        let _ = self.x11.conn.flush();
+        match crate::gpu::x11_presenter(self.render_win, width as u32, height as u32) {
+            Ok(presenter) => {
+                *self.gpu.borrow_mut() = Some(presenter);
+            }
+            Err(reason) => {
+                log::info!("[GPU] X11 回退到 tiny-skia：{reason}");
+            }
+        }
     }
 
     pub fn poll_document_scroll(&self, rt: &crate::Rt, app: &mut crate::app::App,
@@ -1278,7 +1307,32 @@ impl crate::backend::Backend for X11Plat {
         let sc = self.scale.get();
         let px = ((x as f64) * sc).round() as i32;
         let py = ((y as f64) * sc).round() as i32;
-        let _ = self.x11.put_pixmap(self.render_win, self.render_gc, pm, px, py);
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present(pm, px, py);
+        } else {
+            let _ = self.x11.put_pixmap(self.render_win, self.render_gc, pm, px, py);
+        }
+    }
+    fn flush(&self) {
+        let Some(mut gpu) = self.gpu.borrow_mut().take() else { return; };
+        gpu.set_board(self.board.borrow().clone());
+        if gpu.flush() {
+            *self.gpu.borrow_mut() = Some(gpu);
+        } else {
+            log::warn!("[GPU] X11 surface 不可用，回退到 tiny-skia");
+        }
+    }
+    fn set_board(&self, board: Option<crate::gpu::BoardUniforms>) {
+        *self.board.borrow_mut() = board;
+    }
+    fn gpu_active(&self) -> bool {
+        self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+    fn render_info(&self) -> String {
+        match self.gpu.borrow().as_ref() {
+            Some(gpu) => gpu.info().label(),
+            None => "CPU（tiny-skia）".into(),
+        }
     }
     fn set_input_region(&self, rects: &[crate::backend::IRect], full: bool) {
         let sc = self.scale.get();
@@ -1385,6 +1439,7 @@ impl crate::backend::Backend for X11Plat {
     }
     fn set_scale(&self, s: f64) {
         self.scale.set(s.clamp(1.0, 4.0));
+        self.ensure_gpu();
     }
     fn device_pixel_ratio(&self) -> f64 {
         self.scale.get()

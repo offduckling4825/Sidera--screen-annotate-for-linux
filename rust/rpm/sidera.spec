@@ -15,6 +15,8 @@ Source0:        sidera-files.tar.gz
 Requires:       glibc >= 2.30
 Requires:       libgcc
 Requires:       python3
+Recommends:     vulkan-loader
+Recommends:     libglvnd-egl
 
 %description
 Sidera 星罗 —— 面向 Linux 教室与演示的屏幕批注工具，纯 Rust 实现，

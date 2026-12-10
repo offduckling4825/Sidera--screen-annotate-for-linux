@@ -232,7 +232,7 @@ Priority: optional
 Architecture: ${DEB_ARCH}
 Maintainer: User <user@localhost>
 Depends: ${DEPENDS}
-Recommends: fonts-noto-cjk
+Recommends: fonts-noto-cjk, libvulkan1, libegl1, libgles2
 Suggests: gnome-shell (>= 46), libglib2.0-bin, xdg-desktop-portal
 Description: Sidera 屏幕批注与白板
  支持触屏书写和擦除，可与 WPS 演示同步页码。

@@ -224,9 +224,6 @@ pub fn run() -> std::process::ExitCode {
 }
 
 fn run_application() -> Result<(), Box<dyn std::error::Error>> {
-    // 软件渲染（无 GPU 老机器）
-    std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
-
     let backend = startup::detect_backend()?;
     diag_log::info(&format!("Sidera {} 启动，后端：{:?}", app::VERSION, backend));
 
@@ -367,7 +364,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     process_block::set_daemon_enabled(app.process_block_enabled);
 
     let rt = Rt {
-        backend: Box::new(x11::X11Plat::new(x11, win, gc)
+        backend: Box::new(x11::X11Plat::new(x11, win, gc, sidera_core::gpu::requested())
             .map_err(|e| format!("初始化 X11 覆盖层失败：{e}"))?),
         fonts,
         icon,
@@ -376,6 +373,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         dirty: std::cell::RefCell::new(Vec::new()),
     };
     rt.backend.set_scale(scale);
+    log::info!("[RENDER] {}", rt.backend.render_info());
 
     let xp = rt
         .backend
@@ -678,6 +676,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         // 一帧结束：合并相交脏区，保留左右工具栏独立刷新。
         let dirty = rt.dirty_len();
         rt.end_batch(&app);
+        rt.backend.flush();
         let frame_ms = frame_started.elapsed().as_millis();
         if frame_ms >= 40 && slow_frame_log.elapsed() >= Duration::from_secs(2) {
             slow_frame_log = std::time::Instant::now();

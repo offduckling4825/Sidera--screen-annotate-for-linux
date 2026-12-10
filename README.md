@@ -63,6 +63,7 @@
 - 🛠️ **托盘与进程屏蔽**：托盘菜单可打开设置、切换批注/光标、白板与退出；设置中可扫描并屏蔽启动后不需要的进程。
 - 📊 **WPS 演示联动**：默认启用完整测试模式，提供页码、跳页、从当前页开始、API 上下翻页与放映状态；命令优先走 WebSocket 双向连接，不可用时回退 SSE。**仅在真实换页时切换批注缓存**，页内动画不丢笔迹。
 - 🖥️ **跨架构**：原生支持 x86_64 (amd64) 与 aarch64 (arm64)，适配国产化 Linux 教室机。
+- ⚡ **可选 GPU 渲染**：启动时按 Vulkan → OpenGL 探测，白板网格与圆锥曲线由 wgpu 绘制；不可用时自动回退 tiny-skia CPU。可在「设置 → 常规 → 渲染兼容模式」关闭（重启生效）。
 
 ### 为课堂准备的操作
 
@@ -148,7 +149,7 @@ sidera-wps-addin-install
 
 ### Rust 版
 
-工具链固定为 **1.93.1**（见 `rust/rust-toolchain.toml`）。运行时只依赖 `libc6` 与 `libgcc-s1`，无需 Qt、无需 `libX11`。
+工具链固定为 **1.93.1**（见 `rust/rust-toolchain.toml`）。运行时只依赖 `libc6` 与 `libgcc-s1`，无需 Qt、无需 `libX11`。GPU 渲染按需动态加载 `libvulkan1` / EGL，未安装或探测失败时自动回退 tiny-skia CPU，不影响启动。
 
 ```sh
 cd rust

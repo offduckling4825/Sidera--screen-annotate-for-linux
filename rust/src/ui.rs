@@ -80,6 +80,7 @@ pub enum SetHit {
     Theme(theme::Preference),
     ResetSlider(SliderId),
     Autostart,
+    GpuRender,
     FadeToolbarDuringShow,
     ToolbarIconsOnly,
     DocumentScroll,
@@ -1025,7 +1026,7 @@ pub(crate) fn whiteboard_value_rect(app: &App, field: crate::conic::Parameter) -
     whiteboard::control_bounds(app, WhiteboardControl::Value(field))
 }
 
-fn board_palette(app: &App) -> theme::Palette {
+pub(crate) fn board_palette(app: &App) -> theme::Palette {
     let preference = if app.whiteboard_bg_index == 0 { theme::Preference::Dark } else { theme::Preference::Light };
     theme::Theme { preference, ..app.theme }.palette()
 }
@@ -1384,7 +1385,7 @@ fn build_coord_layer(app: &App, fonts: &Fonts, key: CoordLayerKey, coord: crate:
     pm.fill(app.whiteboard_bg_color());
     let mut ctx = Ctx { palette: key.palette, pm: &mut pm, tr: Transform::from_scale(sc, sc) };
     if let Some(bounds) = coord_bounds(&coord, 0, 0, app.screen_w, app.screen_h) {
-        draw_coord_grid(fonts, &mut ctx, &coord, bounds, key.show_labels);
+        draw_coord_grid(fonts, &mut ctx, &coord, bounds, key.show_labels, true);
         draw_axis_ends(&mut ctx, &fonts.for_settings(), &coord, app.screen_w, app.screen_h);
     }
     Some(pm)
@@ -1441,27 +1442,40 @@ pub fn render_region(
 
     // 背景 + 网格缓存；圆锥曲线每帧实时绘制，便于编辑时只更新曲线。
     if app.whiteboard {
-        let mut cached = false;
-        if let Some(coord) = app.coord {
-            let key = coord_layer_key(app, coord);
-            let mut cache = app.coord_layer.borrow_mut();
-            if cache.as_ref().is_none_or(|layer| layer.key != key) {
-                *cache = build_coord_layer(app, fonts, key, coord)
-                    .map(|pixmap| CoordLayer { key, pixmap });
+        if app.gpu_board.get() {
+            // The background, grid and conic section are drawn by wgpu. Only
+            // the labels, axis ends and handles stay on the CPU layer.
+            if let Some(coord) = &app.coord {
+                if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
+                    let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
+                    draw_coord_grid(fonts, &mut ctx, coord, bounds, !coord.editing, false);
+                    ctx.tr = tr;
+                    draw_axis_ends(&mut ctx, &fonts.for_settings(), coord, app.screen_w, app.screen_h);
+                }
             }
-            if let Some(layer) = cache.as_ref() {
-                let dx = -((x as f32) * sc).round() as i32;
-                let dy = -((y as f32) * sc).round() as i32;
-                pm.draw_pixmap(dx, dy, layer.pixmap.as_ref(),
-                    &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
-                cached = true;
+        } else {
+            let mut cached = false;
+            if let Some(coord) = app.coord {
+                let key = coord_layer_key(app, coord);
+                let mut cache = app.coord_layer.borrow_mut();
+                if cache.as_ref().is_none_or(|layer| layer.key != key) {
+                    *cache = build_coord_layer(app, fonts, key, coord)
+                        .map(|pixmap| CoordLayer { key, pixmap });
+                }
+                if let Some(layer) = cache.as_ref() {
+                    let dx = -((x as f32) * sc).round() as i32;
+                    let dy = -((y as f32) * sc).round() as i32;
+                    pm.draw_pixmap(dx, dy, layer.pixmap.as_ref(),
+                        &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    cached = true;
+                }
             }
-        }
-        if !cached { pm.fill(app.whiteboard_bg_color()); }
-        if let Some(coord) = &app.coord {
-            if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
-                let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
-                draw_coord_curve(&mut ctx, coord, bounds);
+            if !cached { pm.fill(app.whiteboard_bg_color()); }
+            if let Some(coord) = &app.coord {
+                if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
+                    let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
+                    draw_coord_curve(&mut ctx, coord, bounds);
+                }
             }
         }
     }
@@ -2127,7 +2141,7 @@ fn coord_bounds(coord: &crate::app::CoordGuide,
 }
 
 fn draw_coord_grid(fonts: &Fonts, ctx: &mut Ctx, coord: &crate::app::CoordGuide,
-    bounds: (f32, f32, f32, f32), show_labels: bool) {
+    bounds: (f32, f32, f32, f32), show_labels: bool, draw_lines: bool) {
     let (u0, u1, v0, v1) = bounds;
     let palette = ctx.palette;
     let mut step = if coord.scale >= 28.0 { 1.0 }
@@ -2135,23 +2149,25 @@ fn draw_coord_grid(fonts: &Fonts, ctx: &mut Ctx, coord: &crate::app::CoordGuide,
         else if coord.scale >= 7.0 { 5.0 } else { 10.0 };
     let max_lines = if show_labels { 110.0 } else { 80.0 };
     while (u1 - u0) / step > max_lines || (v1 - v0) / step > max_lines { step *= 2.0; }
-    let grid = alpha(palette.muted, 70);
-    let axis = alpha(palette.text, 190);
-    let mut u = (u0 / step).floor() * step;
-    while u <= u1 {
-        let p0 = crate::conic::to_screen(coord, u, v0);
-        let p1 = crate::conic::to_screen(coord, u, v1);
-        let (ink, width) = if u.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
-        ctx.stroke_line(p0, p1, ink, width);
-        u += step;
-    }
-    let mut v = (v0 / step).floor() * step;
-    while v <= v1 {
-        let p0 = crate::conic::to_screen(coord, u0, v);
-        let p1 = crate::conic::to_screen(coord, u1, v);
-        let (ink, width) = if v.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
-        ctx.stroke_line(p0, p1, ink, width);
-        v += step;
+    if draw_lines {
+        let grid = alpha(palette.muted, 70);
+        let axis = alpha(palette.text, 190);
+        let mut u = (u0 / step).floor() * step;
+        while u <= u1 {
+            let p0 = crate::conic::to_screen(coord, u, v0);
+            let p1 = crate::conic::to_screen(coord, u, v1);
+            let (ink, width) = if u.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
+            ctx.stroke_line(p0, p1, ink, width);
+            u += step;
+        }
+        let mut v = (v0 / step).floor() * step;
+        while v <= v1 {
+            let p0 = crate::conic::to_screen(coord, u0, v);
+            let p1 = crate::conic::to_screen(coord, u1, v);
+            let (ink, width) = if v.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
+            ctx.stroke_line(p0, p1, ink, width);
+            v += step;
+        }
     }
     if !show_labels { return; }
     let label_step = {
@@ -2526,7 +2542,7 @@ mod tests {
                     }
                 }
                 }
-                for expected in [SetHit::Autostart, SetHit::ToolbarIconsOnly, SetHit::FadeToolbarDuringShow,
+                for expected in [SetHit::Autostart, SetHit::GpuRender, SetHit::ToolbarIconsOnly, SetHit::FadeToolbarDuringShow,
                     SetHit::WpsRemove, SetHit::WpsRegister, SetHit::ProcessBlock, SetHit::ThemeAccent,
                     SetHit::Logs, SetHit::SysInfo, SetHit::License, SetHit::Repository, SetHit::Quit, SetHit::Done] {
                     assert!(reached.contains(&expected), "unreachable {expected:?} at {w}x{h}");

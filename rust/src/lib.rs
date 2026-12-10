@@ -18,6 +18,7 @@ pub mod diag_log;
 pub mod document_scroll;
 #[cfg(unix)] mod linux_scroll;
 pub mod gesture;
+pub mod gpu;
 pub mod launch;
 pub mod page_cache;
 pub mod page_picker;
@@ -284,6 +285,13 @@ impl Rt {
             return;
         }
         let icon = if app.launch.active() { self.icon_big.as_ref() } else { self.icon.as_ref() };
+        let gpu_board = app.whiteboard && self.backend.gpu_active();
+        app.gpu_board.set(gpu_board);
+        self.backend.set_board(if gpu_board {
+            crate::gpu::BoardUniforms::from_app(app)
+        } else {
+            None
+        });
         if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y)
         {
             self.backend.present(&pm, x, y);
@@ -1080,6 +1088,7 @@ pub fn collect_system_info(rt: &Rt, app: &App) -> String {
         if rt.has_compositor() { "有" } else { "无" }
     ));
     s.push_str(&format!("显示后端: {}\n", rt.backend.description()));
+    s.push_str(&format!("渲染: {}\n", rt.backend.render_info()));
     s.push_str(&format!("直接翻页按键: {}\nCtrl+Shift+D: {}\n",
         if rt.backend.can_inject_keys_without_prompt() { "可用" } else { "需要授权或不支持" },
         if app.hotkey_ok { "可用" } else { "不可用" }));
@@ -1531,6 +1540,15 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             apply_slider(app, id, id.default_value());
             app::save_settings(app);
             app.settings_ui.notify("已恢复默认值");
+        }
+        SetHit::GpuRender => {
+            app.gpu_render = !app.gpu_render;
+            app::save_settings(app);
+            app.settings_ui.notify(if app.gpu_render {
+                "已开启，重启后生效"
+            } else {
+                "已关闭，重启后使用 CPU"
+            });
         }
         SetHit::Autostart => {
             let old = ui::is_autostart();

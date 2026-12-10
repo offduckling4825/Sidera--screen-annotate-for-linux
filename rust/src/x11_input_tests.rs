@@ -27,7 +27,7 @@ fn connect_to_test_server() -> X11 {
 fn platform(refresh: bool) -> X11Plat {
     let x11 = connect_to_test_server();
     let (win, gc) = x11.create_window(0, 0, 320, 240).unwrap();
-    let mut plat = X11Plat::new(x11, win, gc).unwrap();
+    let mut plat = X11Plat::new(x11, win, gc, false).unwrap();
     assert!(!plat.refresh_input_regions);
     plat.refresh_input_regions = refresh;
     plat
@@ -265,7 +265,7 @@ fn split_platform() -> X11Plat {
         xproto::PropMode::REPLACE, win, name, utf8, b"GNOME Shell",
     ).unwrap().check().unwrap();
     x11.is_xwayland = true;
-    let plat = X11Plat::new(x11, win, gc).unwrap();
+    let plat = X11Plat::new(x11, win, gc, false).unwrap();
     assert!(plat.refresh_input_regions);
     assert_ne!(plat.win, plat.render_win);
     plat

@@ -90,4 +90,11 @@ pub trait Backend: 'static {
     }
     /// 把累积的脏区域上屏（Wayland 用，X11 即时上屏故默认空实现）
     fn flush(&self) {}
+    /// Whiteboard shader uniforms for the current frame. `None` means the CPU
+    /// tiny-skia board layer must be drawn instead.
+    fn set_board(&self, _board: Option<crate::gpu::BoardUniforms>) {}
+    /// True while this output has a working GPU presenter.
+    fn gpu_active(&self) -> bool { false }
+    /// Human-readable renderer name for diagnostics.
+    fn render_info(&self) -> String { "CPU（tiny-skia）".into() }
 }

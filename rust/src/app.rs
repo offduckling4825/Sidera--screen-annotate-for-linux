@@ -222,6 +222,11 @@ pub struct App {
     pub fade_toolbar_during_show: bool,
     pub toolbar_icons_only: bool,
     pub document_scroll_enabled: bool,
+    /// Use the optional wgpu presenter. Startup falls back to tiny-skia when
+    /// no transparent GPU surface can be created.
+    pub gpu_render: bool,
+    /// True while the current frame is rendered through the GPU board path.
+    pub gpu_board: std::cell::Cell<bool>,
     /// Experimental: keep the neighbouring pages raw in memory for fast preview.
     pub preview_cache_enabled: bool,
     pub preview_cache_pages: i32,
@@ -390,6 +395,8 @@ impl App {
             fade_toolbar_during_show: false,
             toolbar_icons_only: false,
             document_scroll_enabled: false,
+            gpu_render: true,
+            gpu_board: std::cell::Cell::new(false),
             preview_cache_enabled: false,
             preview_cache_pages: 3,
             scroll_rail: Default::default(),
@@ -1178,6 +1185,30 @@ pub fn load_startup_delay() -> u32 {
     DEFAULT_STARTUP_DELAY
 }
 
+/// Read the render preference before the platform backend is created.
+/// Missing values keep GPU rendering enabled for existing installations.
+pub fn load_gpu_render() -> bool {
+    if let Ok(value) = std::env::var("SIDERA_RENDER") {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "cpu" => return false,
+            "gpu" | "vulkan" | "gl" | "dx12" => return true,
+            _ => (),
+        }
+    }
+    let path = config_file();
+    let legacy = dirs::home_dir().map(|home| home.join(".config/sidera/config"));
+    let content = path
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .or_else(|| legacy.and_then(|path| std::fs::read_to_string(path).ok()));
+    let Some(content) = content else { return true; };
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("gpuRender=") {
+            return value.trim() != "0";
+        }
+    }
+    true
+}
+
 pub fn load_settings(app: &mut App) {
     load_main_settings(app);
     crate::settings_state::load_appearance(app);
@@ -1260,6 +1291,7 @@ fn parse_settings(app: &mut App, content: &str) {
             "fadeToolbarDuringShow" => app.fade_toolbar_during_show = v == "1",
             "toolbarIconsOnly" => app.toolbar_icons_only = v == "1",
             "documentScroll" => app.document_scroll_enabled = v == "1",
+            "gpuRender" => app.gpu_render = v != "0",
             "previewCacheEnabled" => app.preview_cache_enabled = v == "1",
             "previewCachePages" => {
                 if let Ok(n) = v.parse::<i32>() { app.preview_cache_pages = n.clamp(1, 5); }
@@ -1307,7 +1339,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\ngpuRender={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1317,6 +1349,7 @@ fn serialize_settings(app: &App) -> String {
         u8::from(app.fade_toolbar_during_show),
         u8::from(app.toolbar_icons_only),
         u8::from(app.document_scroll_enabled),
+        u8::from(app.gpu_render),
         u8::from(app.preview_cache_enabled),
         app.preview_cache_pages.clamp(1, 5),
         if app.process_block_enabled { 1 } else { 0 },
