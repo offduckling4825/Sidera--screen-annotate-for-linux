@@ -75,6 +75,31 @@ pub fn clone_pixmap(p: &Pixmap) -> Pixmap {
     n
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderBackend {
+    #[default]
+    Auto,
+    OpenGl,
+    Vulkan,
+}
+
+impl RenderBackend {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::OpenGl => "gl",
+            Self::Vulkan => "vulkan",
+        }
+    }
+    pub fn from_key(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "gl" | "opengl" | "gles" => Self::OpenGl,
+            "vulkan" | "vk" => Self::Vulkan,
+            _ => Self::Auto,
+        }
+    }
+}
+
 pub enum UndoEntry {
     Ink(HashMap<(i32, i32), Vec<u8>>),
     Guide(Option<CoordGuide>),
@@ -222,11 +247,18 @@ pub struct App {
     pub fade_toolbar_during_show: bool,
     pub toolbar_icons_only: bool,
     pub document_scroll_enabled: bool,
-    /// Use the optional wgpu presenter. Startup falls back to tiny-skia when
-    /// no transparent GPU surface can be created.
-    pub gpu_render: bool,
+    /// Compatibility mode forces the tiny-skia CPU path. It is off by default;
+    /// when off, startup prefers GPU and only falls back to CPU if needed.
+    pub render_compat: bool,
+    /// wgpu backend preference. Auto tries OpenGL before Vulkan.
+    pub render_backend: RenderBackend,
+    /// Runtime-detected backends: bit 1 = Vulkan, bit 2 = OpenGL.
+    pub render_backends: std::cell::Cell<u8>,
     /// True while the current frame is rendered through the GPU board path.
     pub gpu_board: std::cell::Cell<bool>,
+    /// Bumped whenever the CPU canvas changes; the GPU ink texture uses it to
+    /// decide whether a page-wide upload is actually needed.
+    pub canvas_epoch: std::cell::Cell<u64>,
     /// Experimental: keep the neighbouring pages raw in memory for fast preview.
     pub preview_cache_enabled: bool,
     pub preview_cache_pages: i32,
@@ -395,8 +427,11 @@ impl App {
             fade_toolbar_during_show: false,
             toolbar_icons_only: false,
             document_scroll_enabled: false,
-            gpu_render: true,
+            render_compat: false,
+            render_backend: RenderBackend::Auto,
+            render_backends: std::cell::Cell::new(0),
             gpu_board: std::cell::Cell::new(false),
+            canvas_epoch: std::cell::Cell::new(0),
             preview_cache_enabled: false,
             preview_cache_pages: 3,
             scroll_rail: Default::default(),
@@ -458,6 +493,7 @@ impl App {
         ((self.screen_h as f64) * self.scale).round().max(1.0) as u32
     }
     fn rebuild_canvas(&mut self) {
+        self.touch_canvas();
         self.canvas = fit_pixmap(&self.canvas, self.canvas_w(), self.canvas_h());
         self.stroke_pts.clear();
         self.is_drawing = false;
@@ -653,6 +689,10 @@ impl App {
         whiteboard_bg(self.whiteboard_bg_index)
     }
 
+    pub fn touch_canvas(&self) {
+        self.canvas_epoch.set(self.canvas_epoch.get().wrapping_add(1));
+    }
+
     /// A theme switch only invalidates UI artwork, never canvas/undo/page caches.
     pub fn apply_theme(&mut self, theme: crate::ui_theme::Theme) -> bool {
         let changed = self.theme.dark() != theme.dark() || self.theme.accent != theme.accent;
@@ -748,6 +788,7 @@ impl App {
     }
     pub fn undo_last(&mut self) {
         self.invalidate_board_preview();
+        self.touch_canvas();
         if self.floating.is_some() {
             crate::selection::cancel(self);
             self.select_mode = false;
@@ -947,6 +988,7 @@ impl App {
     }
 
     pub fn load_page(&mut self, page: i32) {
+        self.touch_canvas();
         self.install_page(page, false);
     }
 
@@ -1077,6 +1119,7 @@ impl App {
     }
 
     pub fn clear_current_strokes(&mut self) {
+        self.touch_canvas();
         if self.floating.is_some() { crate::selection::commit(self); }
         self.stroke_pts.clear();
         if self.whiteboard {
@@ -1185,13 +1228,13 @@ pub fn load_startup_delay() -> u32 {
     DEFAULT_STARTUP_DELAY
 }
 
-/// Read the render preference before the platform backend is created.
-/// Missing values keep GPU rendering enabled for existing installations.
-pub fn load_gpu_render() -> bool {
+/// Read the compatibility preference before the platform backend is created.
+/// Missing values keep the default: compatibility off, i.e. prefer GPU.
+pub fn load_render_compat() -> bool {
     if let Ok(value) = std::env::var("SIDERA_RENDER") {
         match value.trim().to_ascii_lowercase().as_str() {
-            "cpu" => return false,
-            "gpu" | "vulkan" | "gl" | "dx12" => return true,
+            "cpu" => return true,
+            "gpu" | "vulkan" | "gl" | "opengl" | "dx12" => return false,
             _ => (),
         }
     }
@@ -1200,13 +1243,34 @@ pub fn load_gpu_render() -> bool {
     let content = path
         .and_then(|path| std::fs::read_to_string(path).ok())
         .or_else(|| legacy.and_then(|path| std::fs::read_to_string(path).ok()));
-    let Some(content) = content else { return true; };
+    let Some(content) = content else { return false; };
     for line in content.lines() {
-        if let Some(value) = line.trim().strip_prefix("gpuRender=") {
-            return value.trim() != "0";
+        if let Some(value) = line.trim().strip_prefix("renderCompat=") {
+            return value.trim() == "1";
         }
     }
-    true
+    // Migration from the old gpuRender switch: gpuRender=0 meant CPU only.
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("gpuRender=") {
+            return value.trim() == "0";
+        }
+    }
+    false
+}
+
+pub fn load_render_backend() -> RenderBackend {
+    let path = config_file();
+    let legacy = dirs::home_dir().map(|home| home.join(".config/sidera/config"));
+    let content = path
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .or_else(|| legacy.and_then(|path| std::fs::read_to_string(path).ok()));
+    let Some(content) = content else { return RenderBackend::Auto; };
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("renderBackend=") {
+            return RenderBackend::from_key(value);
+        }
+    }
+    RenderBackend::Auto
 }
 
 pub fn load_settings(app: &mut App) {
@@ -1291,7 +1355,15 @@ fn parse_settings(app: &mut App, content: &str) {
             "fadeToolbarDuringShow" => app.fade_toolbar_during_show = v == "1",
             "toolbarIconsOnly" => app.toolbar_icons_only = v == "1",
             "documentScroll" => app.document_scroll_enabled = v == "1",
-            "gpuRender" => app.gpu_render = v != "0",
+            "renderCompat" => app.render_compat = v == "1",
+            "renderBackend" => app.render_backend = RenderBackend::from_key(v),
+            // Old configs used gpuRender=1 for GPU. Migrate it only when the
+            // new key is absent, so a new config always wins.
+            "gpuRender" => {
+                if !content.contains("renderCompat=") {
+                    app.render_compat = v == "0";
+                }
+            }
             "previewCacheEnabled" => app.preview_cache_enabled = v == "1",
             "previewCachePages" => {
                 if let Ok(n) = v.parse::<i32>() { app.preview_cache_pages = n.clamp(1, 5); }
@@ -1339,7 +1411,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\ngpuRender={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1349,7 +1421,8 @@ fn serialize_settings(app: &App) -> String {
         u8::from(app.fade_toolbar_during_show),
         u8::from(app.toolbar_icons_only),
         u8::from(app.document_scroll_enabled),
-        u8::from(app.gpu_render),
+        u8::from(app.render_compat),
+        app.render_backend.key(),
         u8::from(app.preview_cache_enabled),
         app.preview_cache_pages.clamp(1, 5),
         if app.process_block_enabled { 1 } else { 0 },
@@ -1703,6 +1776,29 @@ mod undo_tests {
 mod theme_tests {
     use super::*;
     use crate::ui_theme::{Preference, Theme};
+
+    #[test]
+    fn render_compat_is_off_by_default_and_round_trips() {
+        let make = || App::new(Pixmap::new(120, 100).unwrap(), 120, 100);
+        let mut app = make();
+        assert!(!app.render_compat);
+        assert_eq!(app.render_backend, RenderBackend::Auto);
+        app.render_compat = true;
+        app.render_backend = RenderBackend::OpenGl;
+
+        let mut loaded = make();
+        parse_settings(&mut loaded, &serialize_settings(&app));
+        assert!(loaded.render_compat);
+        assert_eq!(loaded.render_backend, RenderBackend::OpenGl);
+
+        // Old gpuRender=0 meant "GPU off", so it becomes compatibility mode.
+        let mut legacy = make();
+        parse_settings(&mut legacy, "gpuRender=0\n");
+        assert!(legacy.render_compat);
+        let mut legacy = make();
+        parse_settings(&mut legacy, "gpuRender=1\n");
+        assert!(!legacy.render_compat);
+    }
 
     #[test]
     fn preferences_round_trip_without_persisting_system_or_board_state() {

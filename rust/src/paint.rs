@@ -141,6 +141,7 @@ pub fn draw_stroke_union(
 
 /// 提交当前进行中的画笔笔画到画布（单次填充 → 边缘干净）
 pub fn commit_stroke(app: &mut App) {
+    app.touch_canvas();
     if app.stroke_pts.is_empty() {
         return;
     }
@@ -172,6 +173,7 @@ fn save_stroke_undo(app: &mut App, a: (i32, i32), b: (i32, i32), width: i32) {
 }
 
 pub fn stroke_segment(app: &mut App, a: (i32, i32), b: (i32, i32), erase: bool, width: i32) {
+    app.touch_canvas();
     save_stroke_undo(app, a, b, width);
     let tf = scale_tf(app);
     if erase {
@@ -184,6 +186,7 @@ pub fn stroke_segment(app: &mut App, a: (i32, i32), b: (i32, i32), erase: bool, 
 }
 
 pub fn stroke_tapered(app: &mut App, a: (i32, i32), b: (i32, i32), w0: i32, w1: i32) {
+    app.touch_canvas();
     save_stroke_undo(app, a, b, w0.max(w1));
     app.page_has_ink = true;
     let c = app.pen_color();

@@ -31,6 +31,7 @@ fn lasso_path(points: &[(f32, f32)]) -> Option<tiny_skia::Path> {
 
 /// Cut the ink inside `lasso` (logical coordinates) into a floating layer.
 pub fn lift(app: &mut App, lasso: &[(f32, f32)]) -> Option<FloatingSelection> {
+    app.touch_canvas();
     let scale = app.scale as f32;
     if scale <= 0.0 || lasso.len() < 3 {
         return None;
@@ -125,6 +126,7 @@ pub fn move_to_pointer(app: &mut App, offset: (i32, i32), x: i32, y: i32) {
 }
 
 pub fn commit(app: &mut App) {
+    app.touch_canvas();
     let Some(sel) = app.floating.take() else { return };
     let cw = app.canvas.width() as i32;
     let ch = app.canvas.height() as i32;
@@ -142,6 +144,7 @@ pub fn commit(app: &mut App) {
 }
 
 pub fn cancel(app: &mut App) {
+    app.touch_canvas();
     let Some(sel) = app.floating.take() else { return };
     app.canvas.draw_pixmap(sel.origin_x, sel.origin_y, sel.pixmap.as_ref(),
         &PixmapPaint { blend_mode: BlendMode::SourceOver, ..Default::default() },

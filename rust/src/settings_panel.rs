@@ -38,8 +38,10 @@ fn quit_rect(app:&App)->R {
     if has_sidebar(app) {R {x:p.x+16,y:p.y+p.h-96,w:136,h:44}}
     else {R {x:p.x+p.w-136,y:p.y+8,w:120,h:36}}
 }
+fn both_backends(app:&App)->bool { app.render_backends.get() == 3 }
+
 fn count(app:&App)->usize {match app.settings_ui.tab {
-    Tab::Appearance=>7,Tab::General=>7,Tab::Addins=>3,Tab::About=>5,
+    Tab::Appearance=>7,Tab::General=>7+usize::from(both_backends(app)),Tab::Addins=>3,Tab::About=>5,
     Tab::Experimental=>3+usize::from(cfg!(unix) && app.document_scroll_enabled),
 }}
 fn addins_notice_rect(app:&App)->Option<R> {
@@ -96,7 +98,12 @@ pub fn controls(app:&App)->Vec<(SetHit,R)> {
                 if let Some(r)=row(app,3){out.push((SetHit::EnableScrollAccess,r));}
             }
         }
-        Tab::General=>for (hit,i) in [(SetHit::Autostart,0),(SetHit::GpuRender,5),(SetHit::ProcessBlock,6)] {if let Some(r)=row(app,i){out.push((hit,r));}},
+        Tab::General=>{
+            let both = both_backends(app);
+            for (hit,i) in [(SetHit::Autostart,0),(SetHit::GpuRender,5)] {if let Some(r)=row(app,i){out.push((hit,r));}}
+            if both { if let Some(r)=row(app,6){out.push((SetHit::RenderBackend,r));} }
+            if let Some(r)=row(app,if both {7} else {6}){out.push((SetHit::ProcessBlock,r));}
+        },
         Tab::Addins=>for (hit,i) in [(SetHit::WpsRegister,1),(SetHit::WpsRemove,2)] {if let Some(r)=row(app,i){out.push((hit,r));}},
         Tab::About=>{
             for (hit,i) in [(SetHit::License,2),(SetHit::Repository,3)] {if let Some(r)=row(app,i){out.push((hit,r));}}
@@ -296,7 +303,19 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
                     ctx.text_center(fonts,action,label,13.0,c(if enabled {palette.muted}else{palette.text}));
                 }
                 (Tab::General,0)=>{card(ctx,fonts,r,"开机自动启动","登录桌面后启动",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::Autostart),app.settings_ui.autostart);},
-                (Tab::General,5)=>{card(ctx,fonts,r,"渲染兼容模式","优先显卡，失败回退 CPU；重启生效",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::GpuRender),app.gpu_render);},
+                (Tab::General,5)=>{card(ctx,fonts,r,"渲染兼容模式","关闭时优先 GPU，开启后仅 CPU；重启生效",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::GpuRender),app.render_compat);},
+                (Tab::General,6) if both_backends(app) => {
+                    card(ctx,fonts,r,"渲染后端","显卡驱动同时支持 OpenGL 与 Vulkan",92);
+                    let action=R {x:r.x+r.w-126,y:r.y+(r.h-32)/2,w:114,h:32};
+                    ui::surface(ctx,action,6.0,c(palette.surface),c(palette.control_border()));
+                    let label=match app.render_backend {
+                        crate::app::RenderBackend::Auto=>"自动（GL 优先）",
+                        crate::app::RenderBackend::OpenGl=>"OpenGL",
+                        crate::app::RenderBackend::Vulkan=>"Vulkan",
+                    };
+                    ctx.text_center(fonts,action,label,13.0,c(palette.text));
+                },
+                (Tab::General,7) if both_backends(app) => card(ctx,fonts,r,"进程屏蔽  ›","选择需要暂停的进程",0),
                 (Tab::General,6)=>card(ctx,fonts,r,"进程屏蔽  ›","选择需要暂停的进程",0),
                 (Tab::Addins,0)=>{card(ctx,fonts,r,"WPS 联动","始终开启，打开 WPS 后自动连接",94);text(ctx,fonts,if app.wps_connected {"● 已连接"}else{"○ 等待连接"},R {x:r.x+r.w-98,w:84,..r},12.0,palette.muted);},
                 (Tab::Addins,1)=>card(ctx,fonts,r,"重新登记加载项  ›","修复当前用户的 WPS 加载项登记",0),

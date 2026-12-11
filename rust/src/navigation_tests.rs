@@ -44,6 +44,7 @@ fn fixture_with_foreground(direct_keys: bool, foreground: Option<bool>) -> (Rt, 
         }),
         fonts: Fonts::load(), icon: None, icon_big: None,
         batching: Cell::new(true), dirty: RefCell::new(Vec::new()),
+        ink_scene: Cell::new((false, i32::MIN)), ink_epoch: Cell::new(u64::MAX),
     };
     let mut app = App::new(Pixmap::new(100, 100).unwrap(), 100, 100);
     app.wps_test_mode = true;

@@ -364,13 +364,15 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     process_block::set_daemon_enabled(app.process_block_enabled);
 
     let rt = Rt {
-        backend: Box::new(x11::X11Plat::new(x11, win, gc, sidera_core::gpu::requested())
+        backend: Box::new(x11::X11Plat::new(x11, win, gc, sidera_core::gpu::requested(), sidera_core::gpu::preferred_backend())
             .map_err(|e| format!("初始化 X11 覆盖层失败：{e}"))?),
         fonts,
         icon,
         icon_big,
         batching: std::cell::Cell::new(false),
         dirty: std::cell::RefCell::new(Vec::new()),
+        ink_scene: std::cell::Cell::new((false, i32::MIN)),
+        ink_epoch: std::cell::Cell::new(u64::MAX),
     };
     rt.backend.set_scale(scale);
     log::info!("[RENDER] {}", rt.backend.render_info());

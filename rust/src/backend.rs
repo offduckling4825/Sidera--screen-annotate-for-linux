@@ -90,11 +90,17 @@ pub trait Backend: 'static {
     }
     /// 把累积的脏区域上屏（Wayland 用，X11 即时上屏故默认空实现）
     fn flush(&self) {}
+    /// Upload only the changed canvas rectangle for the GPU ink layer.
+    fn present_ink(&self, _canvas: &tiny_skia::Pixmap, _x: i32, _y: i32, _w: i32, _h: i32) {}
+    /// Upload the CPU-rendered UI rectangle for the GPU UI layer.
+    fn present_ui(&self, _pm: &tiny_skia::Pixmap, _x: i32, _y: i32) {}
     /// Whiteboard shader uniforms for the current frame. `None` means the CPU
-    /// tiny-skia board layer must be drawn instead.
+    /// tiny_skia board layer must be drawn instead.
     fn set_board(&self, _board: Option<crate::gpu::BoardUniforms>) {}
     /// True while this output has a working GPU presenter.
     fn gpu_active(&self) -> bool { false }
+    /// Backend support bits: 1 = Vulkan, 2 = OpenGL.
+    fn available_backends(&self) -> u8 { 0 }
     /// Human-readable renderer name for diagnostics.
     fn render_info(&self) -> String { "CPU（tiny-skia）".into() }
 }

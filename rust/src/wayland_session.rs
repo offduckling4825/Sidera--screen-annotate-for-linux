@@ -64,6 +64,7 @@ struct WlState {
     next_touch: i32,
     desktop: Desktop,
     gpu_enabled: bool,
+    backend_pref: crate::app::RenderBackend,
 }
 impl WlState {
     fn surface_id(&self, surface: &wl_surface::WlSurface) -> Option<String> {
@@ -94,7 +95,7 @@ impl WlState {
             frames:RefCell::new(ShmFrames::new(&self.shm)),logical:Cell::new((0,0)),dims:Cell::new((0,0)),scale:Cell::new(scale),
             viewport:RefCell::new(viewport),uinput:self.uinput.clone(),back:RefCell::new(Pixmap::new(1,1).unwrap()),
             vk:self.vk.clone(),pointer:RefCell::new(None),dirty:Cell::new(None),input_dirty:Cell::new(false),
-            gpu_wanted:self.gpu_enabled,gpu:RefCell::new(None),gpu_tried:Cell::new(false),board:RefCell::new(None) };
+            gpu_wanted:self.gpu_enabled,backend_pref:self.backend_pref,gpu:RefCell::new(None),gpu_tried:Cell::new(false),board:RefCell::new(None) };
         self.desktop.add(id.clone(),Box::new(platform));
         self.surfaces.push(OutputSurface {id,output,surface,fractional});
         // No input or pixels before the compositor acknowledges the layer size.
@@ -452,7 +453,7 @@ pub fn run(prepared:PreparedWayland,fonts:Fonts,icon:Option<Pixmap>,icon_big:Opt
         shm,conn:conn.clone(),compositor,layer_shell,vk_manager,vp_manager,fs_manager,viewporter,
         vk:Rc::new(RefCell::new(None)),uinput:Rc::new(RefCell::new(crate::uinput::KeyInjector::new())),
         surfaces:Vec::new(),seats:Vec::new(),next_touch:0,desktop:Desktop::new(fonts,icon,icon_big,single),
-        gpu_enabled:crate::gpu::requested()};
+        gpu_enabled:crate::gpu::requested(),backend_pref:crate::gpu::preferred_backend()};
     let mut event_loop: EventLoop<WlState> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(),event_queue).insert(handle.clone())?;

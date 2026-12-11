@@ -277,7 +277,8 @@ impl Desktop {
             .and_then(|index| self.detached.remove(index)).map(|(_, app)| app);
         let app = saved.unwrap_or_else(|| App::new(Pixmap::new(1, 1).unwrap(), 1920, 1080));
         let rt = Rt { backend, fonts: self.fonts.clone(), icon: self.icon.clone(),
-            icon_big: self.icon_big.clone(), batching: Cell::new(true), dirty: RefCell::new(Vec::new()) };
+            icon_big: self.icon_big.clone(), batching: Cell::new(true), dirty: RefCell::new(Vec::new()),
+            ink_scene: Cell::new((false, i32::MIN)), ink_epoch: Cell::new(u64::MAX) };
         let mut output = Output { rt, app, ip: Ip::default(), timers: Timers::new(), launch_pending: self.starting };
         self.controls.apply(&mut output);
         output.app.hotkey_ok = output.rt.backend.grab_hotkey();

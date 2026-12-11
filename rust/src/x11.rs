@@ -971,6 +971,7 @@ pub struct X11Plat {
     key_injector: RefCell<Option<crate::uinput::KeyInjector>>,
     scroll_rail: RefCell<crate::gnome::scroll::CompatRail>,
     gpu_wanted: bool,
+    backend_pref: crate::app::RenderBackend,
     gpu_tried: Cell<bool>,
     board: RefCell<Option<crate::gpu::BoardUniforms>>,
 }
@@ -1007,7 +1008,13 @@ impl X11Plat {
         let _ = self.x11.conn.flush();
     }
 
-    pub fn new(x11: X11, win: Window, gc: Gcontext, gpu_wanted: bool) -> XResult<Self> {
+    pub fn new(
+        x11: X11,
+        win: Window,
+        gc: Gcontext,
+        gpu_wanted: bool,
+        backend_pref: crate::app::RenderBackend,
+    ) -> XResult<Self> {
         let refresh_input_regions = x11.uses_mutter_xwayland();
         let (render_win, render_gc) = if refresh_input_regions {
             if x11.argb_depth != 32 {
@@ -1041,6 +1048,7 @@ impl X11Plat {
             scroll_rail: Default::default(),
             gpu: RefCell::new(None),
             gpu_wanted,
+            backend_pref,
             gpu_tried: Cell::new(false),
             board: RefCell::new(None),
         };
@@ -1059,7 +1067,7 @@ impl X11Plat {
             .ok()
             .and_then(|cookie| cookie.reply().ok());
         let _ = self.x11.conn.flush();
-        match crate::gpu::x11_presenter(self.render_win, width as u32, height as u32) {
+        match crate::gpu::x11_presenter(self.render_win, width as u32, height as u32, self.backend_pref) {
             Ok(presenter) => {
                 *self.gpu.borrow_mut() = Some(presenter);
             }
@@ -1308,9 +1316,27 @@ impl crate::backend::Backend for X11Plat {
         let px = ((x as f64) * sc).round() as i32;
         let py = ((y as f64) * sc).round() as i32;
         if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present(pm, px, py);
+            gpu.present_ui(pm, px, py);
         } else {
             let _ = self.x11.put_pixmap(self.render_win, self.render_gc, pm, px, py);
+        }
+    }
+    fn present_ink(&self, canvas: &tiny_skia::Pixmap, x: i32, y: i32, w: i32, h: i32) {
+        let sc = self.scale.get();
+        let px = ((x as f64) * sc).round() as i32;
+        let py = ((y as f64) * sc).round() as i32;
+        let pw = ((w as f64) * sc).round() as i32;
+        let ph = ((h as f64) * sc).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present_ink(canvas, px, py, pw, ph);
+        }
+    }
+    fn present_ui(&self, pm: &tiny_skia::Pixmap, x: i32, y: i32) {
+        let sc = self.scale.get();
+        let px = ((x as f64) * sc).round() as i32;
+        let py = ((y as f64) * sc).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present_ui(pm, px, py);
         }
     }
     fn flush(&self) {
@@ -1327,6 +1353,9 @@ impl crate::backend::Backend for X11Plat {
     }
     fn gpu_active(&self) -> bool {
         self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+    fn available_backends(&self) -> u8 {
+        crate::gpu::available_backends()
     }
     fn render_info(&self) -> String {
         match self.gpu.borrow().as_ref() {

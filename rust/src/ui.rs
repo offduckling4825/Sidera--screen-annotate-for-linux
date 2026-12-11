@@ -81,6 +81,7 @@ pub enum SetHit {
     ResetSlider(SliderId),
     Autostart,
     GpuRender,
+    RenderBackend,
     FadeToolbarDuringShow,
     ToolbarIconsOnly,
     DocumentScroll,
@@ -1418,6 +1419,33 @@ pub fn render_region(
     w: i32,
     h: i32,
 ) -> Option<Pixmap> {
+    render_region_inner(app, fonts, icon, x, y, w, h, false)
+}
+
+/// Draw only toolbars, panels, labels and selection feedback. Ink and the
+/// whiteboard board are uploaded separately when the GPU path is active.
+pub fn render_ui_region(
+    app: &App,
+    fonts: &Fonts,
+    icon: Option<&Pixmap>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) -> Option<Pixmap> {
+    render_region_inner(app, fonts, icon, x, y, w, h, true)
+}
+
+fn render_region_inner(
+    app: &App,
+    fonts: &Fonts,
+    icon: Option<&Pixmap>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    ui_only: bool,
+) -> Option<Pixmap> {
     let palette = app.palette();
     let x = x.max(0);
     let y = y.max(0);
@@ -1442,7 +1470,7 @@ pub fn render_region(
 
     // 背景 + 网格缓存；圆锥曲线每帧实时绘制，便于编辑时只更新曲线。
     if app.whiteboard {
-        if app.gpu_board.get() {
+        if app.gpu_board.get() || ui_only {
             // The background, grid and conic section are drawn by wgpu. Only
             // the labels, axis ends and handles stay on the CPU layer.
             if let Some(coord) = &app.coord {
@@ -1490,14 +1518,16 @@ pub fn render_region(
     } else {
         tiny_skia::PixmapPaint { blend_mode: tiny_skia::BlendMode::Source, ..Default::default() }
     };
-    pm.draw_pixmap(
-        -((x as f32) * sc).round() as i32,
-        -((y as f32) * sc).round() as i32,
-        app.canvas.as_ref(),
-        &canvas_paint,
-        Transform::identity(),
-        None,
-    );
+    if !ui_only {
+        pm.draw_pixmap(
+            -((x as f32) * sc).round() as i32,
+            -((y as f32) * sc).round() as i32,
+            app.canvas.as_ref(),
+            &canvas_paint,
+            Transform::identity(),
+            None,
+        );
+    }
     if app.whiteboard {
         if let Some(sel) = &app.floating {
             let dx = sel.x - ((x as f32) * sc).round() as i32;

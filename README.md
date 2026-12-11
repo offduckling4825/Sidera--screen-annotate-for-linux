@@ -63,7 +63,7 @@
 - **托盘与进程屏蔽**：托盘可打开设置、切换批注/光标、进入白板和退出；设置中可以扫描并屏蔽启动后不需要的进程。
 - **WPS 演示联动**：提供页码、跳页、从当前页开始、上下翻页和放映状态；命令优先走 WebSocket，不可用时回退 SSE。只有真实换页才切换批注缓存，页内动画不会丢失笔迹。
 - **双架构**：原生支持 x86_64（amd64）和 aarch64（arm64），适配国产化 Linux 教室机。
-- **可选 GPU 渲染**：Linux 启动时按 Vulkan → OpenGL 探测，白板背景、网格和圆锥曲线由 wgpu 绘制；探测或 surface 创建失败时自动回退 tiny-skia CPU。可在“设置 → 常规 → 渲染兼容模式”关闭（重启生效）。
+- **可选 GPU 渲染**：Linux 启动时优先尝试 OpenGL，再尝试 Vulkan；白板背景、网格和圆锥曲线由 wgpu 绘制，探测或 surface 创建失败时自动回退 tiny-skia CPU。“渲染兼容模式”默认关闭，关闭时优先 GPU，开启后强制 CPU（重启生效）。
 
 ## 课堂操作
 
@@ -97,6 +97,7 @@
 - 启动页显示当前准备状态，两侧工具栏从中间向上下展开。
 - 工具栏大小可在 50%–140% 之间以 1% 步长调节。
 - 设置分为常规、外观、加载项、实验性功能和关于；诊断信息与运行日志可直接在设置中查看。
+- “渲染兼容模式”默认关闭：关闭时优先 GPU，开启后仅使用 CPU。若驱动同时支持 OpenGL 和 Vulkan，还会显示渲染后端切换；默认自动并优先 OpenGL。
 
 放映按钮、页码和翻页不可用时的具体表现，见 [WPS 按钮与页码状态](wps-addin/README.md#按钮与页码状态)。
 
@@ -165,6 +166,8 @@ sidera-wps-addin-install
 然后**先打开 Sidera**（Rust 版默认开启 WPS 联动；C++ 版需要在设置中开启“WPS 联动”），再打开 WPS 演示。首次登记或更新加载项后，需要重新打开 WPS。功能是否可用取决于 WPS 版本提供的加载项 API。详见 [WPS 加载项说明](wps-addin/README.md) 和 [教室部署指南](README.classroom.md)。
 
 启动失败时查看 `${XDG_STATE_HOME:-$HOME/.local/state}/sidera/startup-error.log`。课堂诊断日志写入 `~/sidera-diagnostic.log`，也可以在“设置 → 诊断信息 / 日志”中查看带 `[INFO]`、`[WARN]`、`[ERROR]` 级别的最近记录。提交日志前请移除用户名、课件路径和个人信息。
+
+现场排查渲染问题时，可用 `SIDERA_PERF=1` 输出 UI 渲染、ink/UI 上传、交换链获取和 present 的分段耗时；`SIDERA_RENDER=cpu|gl|vulkan` 可临时强制渲染路径。
 
 ## 从源码构建
 

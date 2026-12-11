@@ -272,6 +272,10 @@ pub struct Rt {
     // 重绘合并：事件处理期间只累积脏区，一帧结束时统一渲染一次，避免事件积压
     pub batching: std::cell::Cell<bool>,
     pub dirty: std::cell::RefCell<Vec<R>>,
+    /// (whiteboard, page) of the ink texture currently on the GPU.
+    pub ink_scene: std::cell::Cell<(bool, i32)>,
+    /// Canvas revision last uploaded to the GPU ink texture.
+    pub ink_epoch: std::cell::Cell<u64>,
 }
 
 impl Rt {
@@ -287,13 +291,48 @@ impl Rt {
         let icon = if app.launch.active() { self.icon_big.as_ref() } else { self.icon.as_ref() };
         let gpu_board = app.whiteboard && self.backend.gpu_active();
         app.gpu_board.set(gpu_board);
+        app.render_backends.set(self.backend.available_backends());
         self.backend.set_board(if gpu_board {
             crate::gpu::BoardUniforms::from_app(app)
         } else {
             None
         });
-        if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y)
-        {
+        if self.backend.gpu_active() {
+            let ui_started = std::time::Instant::now();
+            if let Some(pm) = ui::render_ui_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
+                if std::env::var_os("SIDERA_PERF").is_some() {
+                    log::info!("[PERF] ui render {}x{} {:.2}ms", x2 - x, y2 - y, ui_started.elapsed().as_secs_f64() * 1000.0);
+                }
+                self.backend.present_ui(&pm, x, y);
+            }
+            let scene = (app.whiteboard, app.current_slide);
+            let scene_changed = self.ink_scene.get() != scene;
+            if scene_changed {
+                self.ink_scene.set(scene);
+            }
+            let epoch = app.canvas_epoch.get();
+            let epoch_changed = self.ink_epoch.get() != epoch;
+            if epoch_changed {
+                self.ink_epoch.set(epoch);
+            }
+            let graph_edit = app.whiteboard
+                && app.coord.is_some_and(|coord| coord.editing)
+                && !app.is_drawing
+                && app.floating.is_none()
+                && !app.select_mode
+                && app.lasso.is_empty();
+            let ui_only = app.settings_ui.window_size().is_some()
+                || app.settings_open
+                || app.process_block_open
+                || app.settings_ui.modal()
+                || app.confirm_quit
+                || app.show_diag
+                || app.show_input_group_prompt
+                || app.launch.active();
+            if !ui_only && (scene_changed || epoch_changed || !graph_edit) {
+                self.backend.present_ink(&app.canvas, x, y, x2 - x, y2 - y);
+            }
+        } else if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
             self.backend.present(&pm, x, y);
         }
     }
@@ -392,6 +431,13 @@ impl Rt {
     /// window takes over; sidebar previews are kept when the Appearance tab is
     /// visible).
     pub fn clear_overlay(&self, app: &App) {
+        if self.backend.gpu_active() {
+            if let Some(pm) = ui::render_ui_region(app, &self.fonts, self.icon.as_ref(),
+                0, 0, app.screen_w, app.screen_h) {
+                self.backend.present_ui(&pm, 0, 0);
+            }
+            return;
+        }
         if let Some(pm) = ui::render_region(app, &self.fonts, self.icon.as_ref(),
             0, 0, app.screen_w, app.screen_h) {
             self.backend.present(&pm, 0, 0);
@@ -1542,13 +1588,22 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             app.settings_ui.notify("已恢复默认值");
         }
         SetHit::GpuRender => {
-            app.gpu_render = !app.gpu_render;
+            app.render_compat = !app.render_compat;
             app::save_settings(app);
-            app.settings_ui.notify(if app.gpu_render {
-                "已开启，重启后生效"
+            app.settings_ui.notify(if app.render_compat {
+                "兼容模式已开启：重启后仅使用 CPU"
             } else {
-                "已关闭，重启后使用 CPU"
+                "兼容模式已关闭：重启后优先使用 GPU"
             });
+        }
+        SetHit::RenderBackend => {
+            app.render_backend = match app.render_backend {
+                crate::app::RenderBackend::Auto => crate::app::RenderBackend::OpenGl,
+                crate::app::RenderBackend::OpenGl => crate::app::RenderBackend::Vulkan,
+                crate::app::RenderBackend::Vulkan => crate::app::RenderBackend::Auto,
+            };
+            app::save_settings(app);
+            app.settings_ui.notify("渲染后端已切换，重启后生效");
         }
         SetHit::Autostart => {
             let old = ui::is_autostart();

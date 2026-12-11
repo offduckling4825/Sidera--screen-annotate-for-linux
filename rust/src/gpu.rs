@@ -10,13 +10,18 @@
 use std::ffi::c_void;
 use std::num::NonZeroU32;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
 };
 use tiny_skia::Pixmap;
+
+fn perf_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SIDERA_PERF").is_some())
+}
 
 #[derive(Clone, Debug)]
 pub struct BoardUniforms {
@@ -164,6 +169,34 @@ struct BackendChoice {
     backend: wgpu::Backends,
 }
 
+impl crate::app::RenderBackend {
+    /// Auto intentionally tries OpenGL first: old Mesa/RADV X11 present
+    /// paths (common on domestic systems) are often slower than GL here.
+    fn order(self) -> [wgpu::Backends; 2] {
+        match self {
+            Self::Auto | Self::OpenGl => [wgpu::Backends::GL, wgpu::Backends::VULKAN],
+            Self::Vulkan => [wgpu::Backends::VULKAN, wgpu::Backends::GL],
+        }
+    }
+}
+
+const BACKEND_VULKAN: u8 = 1;
+const BACKEND_GL: u8 = 2;
+static AVAILABLE_BACKENDS: AtomicU8 = AtomicU8::new(0);
+
+pub fn available_backends() -> u8 {
+    AVAILABLE_BACKENDS.load(Ordering::Relaxed)
+}
+
+pub fn backends_available() -> (bool, bool) {
+    let bits = available_backends();
+    (bits & BACKEND_VULKAN != 0, bits & BACKEND_GL != 0)
+}
+
+pub fn both_backends_available() -> bool {
+    available_backends() == (BACKEND_VULKAN | BACKEND_GL)
+}
+
 #[derive(Clone, Debug)]
 pub struct GpuInfo {
     pub api: &'static str,
@@ -188,11 +221,14 @@ pub struct Presenter {
     board_pipeline: wgpu::RenderPipeline,
     quad_pipeline: wgpu::RenderPipeline,
     board_bind: wgpu::BindGroup,
-    quad_bind: wgpu::BindGroup,
+    ink_bind: wgpu::BindGroup,
+    ui_bind: wgpu::BindGroup,
     quad_layout: wgpu::BindGroupLayout,
     board_buffer: wgpu::Buffer,
-    canvas: wgpu::Texture,
-    canvas_view: wgpu::TextureView,
+    ink: wgpu::Texture,
+    ink_view: wgpu::TextureView,
+    ui: wgpu::Texture,
+    ui_view: wgpu::TextureView,
     width: u32,
     height: u32,
     board_on: bool,
@@ -347,8 +383,79 @@ impl Presenter {
         }
     }
 
-    /// Upload a tiny-skia damage region. Coordinates are physical pixels.
-    pub fn present(&mut self, pm: &Pixmap, x: i32, y: i32) {
+    fn upload_rect(
+        &self,
+        texture: &wgpu::Texture,
+        data: &[u8],
+        src_w: usize,
+        src_x: usize,
+        src_y: usize,
+        dst_x: usize,
+        dst_y: usize,
+        w: usize,
+        h: usize,
+    ) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        let row_bytes = w * 4;
+        let mut upload = Vec::with_capacity(row_bytes * h);
+        for row in 0..h {
+            let start = ((src_y + row) * src_w + src_x) * 4;
+            upload.extend_from_slice(&data[start..start + row_bytes]);
+        }
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: dst_x as u32, y: dst_y as u32, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &upload,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes as u32),
+                rows_per_image: Some(h as u32),
+            },
+            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        );
+    }
+
+    /// Upload only the changed part of the ink canvas. Coordinates are physical.
+    pub fn present_ink(&mut self, canvas: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
+        if self.failed || self.error.load(Ordering::Relaxed) {
+            self.failed |= self.error.load(Ordering::Relaxed);
+            return;
+        }
+        let cw = canvas.width() as i32;
+        let ch = canvas.height() as i32;
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + w).min(self.width as i32).min(cw);
+        let y1 = (y + h).min(self.height as i32).min(ch);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let started = std::time::Instant::now();
+        self.upload_rect(
+            &self.ink,
+            canvas.data(),
+            canvas.width() as usize,
+            (x0 - x) as usize,
+            (y0 - y) as usize,
+            x0 as usize,
+            y0 as usize,
+            (x1 - x0) as usize,
+            (y1 - y0) as usize,
+        );
+        self.dirty = true;
+        if perf_enabled() {
+            log::info!("[PERF] ink upload {}x{} {:.2}ms", x1 - x0, y1 - y0, started.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+
+    /// Upload a tiny-skia UI damage region. Coordinates are physical pixels.
+    pub fn present_ui(&mut self, pm: &Pixmap, x: i32, y: i32) {
         if self.failed || self.error.load(Ordering::Relaxed) || pm.width() == 0 || pm.height() == 0 {
             self.failed |= self.error.load(Ordering::Relaxed);
             return;
@@ -360,34 +467,22 @@ impl Presenter {
         if x1 <= x0 || y1 <= y0 {
             return;
         }
-        let w = (x1 - x0) as usize;
-        let h = (y1 - y0) as usize;
-        let src_x = (x0 - x) as usize;
-        let src_y = (y0 - y) as usize;
-        let src_w = pm.width() as usize;
-        let data = pm.data();
-        let row_bytes = w * 4;
-        let mut upload = Vec::with_capacity(row_bytes * h);
-        for row in 0..h {
-            let start = ((src_y + row) * src_w + src_x) * 4;
-            upload.extend_from_slice(&data[start..start + row_bytes]);
-        }
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.canvas,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x: x0 as u32, y: y0 as u32, z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &upload,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row_bytes as u32),
-                rows_per_image: Some(h as u32),
-            },
-            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        let started = std::time::Instant::now();
+        self.upload_rect(
+            &self.ui,
+            pm.data(),
+            pm.width() as usize,
+            (x0 - x) as usize,
+            (y0 - y) as usize,
+            x0 as usize,
+            y0 as usize,
+            (x1 - x0) as usize,
+            (y1 - y0) as usize,
         );
         self.dirty = true;
+        if perf_enabled() {
+            log::info!("[PERF] ui upload {}x{} {:.2}ms", x1 - x0, y1 - y0, started.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) -> bool {
@@ -413,39 +508,32 @@ impl Presenter {
     }
 
     fn rebuild_canvas(&mut self) {
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("sidera-canvas"),
-            size: wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (ink, ink_view) = layer_texture(&self.device, self.width, self.height, "sidera-ink");
+        let (ui, ui_view) = layer_texture(&self.device, self.width, self.height, "sidera-ui");
         let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("sidera-canvas-sampler"),
+            label: Some("sidera-layer-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        self.quad_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sidera-quad"),
-            layout: &self.quad_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
-        });
-        self.canvas = texture;
-        self.canvas_view = view;
+        let make_bind = |label: &str, view: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &self.quad_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            })
+        };
+        self.ink_bind = make_bind("sidera-ink-bind", &ink_view);
+        self.ui_bind = make_bind("sidera-ui-bind", &ui_view);
+        self.ink = ink;
+        self.ink_view = ink_view;
+        self.ui = ui;
+        self.ui_view = ui_view;
     }
 
 
@@ -461,6 +549,7 @@ impl Presenter {
             return true;
         }
         self.dirty = false;
+        let acquire_started = std::time::Instant::now();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -479,6 +568,7 @@ impl Presenter {
                 return false;
             }
         };
+        let acquire_ms = acquire_started.elapsed().as_secs_f64() * 1000.0;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("sidera-gpu-frame"),
@@ -506,11 +596,17 @@ impl Presenter {
                 pass.draw(0..3, 0..1);
             }
             pass.set_pipeline(&self.quad_pipeline);
-            pass.set_bind_group(0, &self.quad_bind, &[]);
+            pass.set_bind_group(0, &self.ink_bind, &[]);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(0, &self.ui_bind, &[]);
             pass.draw(0..3, 0..1);
         }
+        let submit_started = std::time::Instant::now();
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(frame);
+        if perf_enabled() {
+            log::info!("[PERF] acquire {:.2}ms present {:.2}ms", acquire_ms, submit_started.elapsed().as_secs_f64() * 1000.0);
+        }
         true
     }
 }
@@ -534,12 +630,28 @@ fn choose_alpha(caps: &wgpu::SurfaceCapabilities) -> Option<wgpu::CompositeAlpha
     }
 }
 
+fn layer_texture(device: &wgpu::Device, width: u32, height: u32, label: &str) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
 #[cfg(unix)]
 fn create_presenter(
     display: RawDisplayHandle,
     window: RawWindowHandle,
     width: u32,
     height: u32,
+    preference: crate::app::RenderBackend,
 ) -> Result<Presenter, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
@@ -556,21 +668,32 @@ fn create_presenter(
     }
     .map_err(|error| format!("创建 GPU surface 失败：{error}"))?;
 
-    let order = [
-        BackendChoice { name: "Vulkan", backend: wgpu::Backends::VULKAN },
-        BackendChoice { name: "OpenGL", backend: wgpu::Backends::GL },
-    ];
-    let mut reason = String::from("没有可用的 Vulkan/GL 适配器");
+    let mut bits = 0u8;
+    for (bit, backend) in [(BACKEND_GL, wgpu::Backends::GL), (BACKEND_VULKAN, wgpu::Backends::VULKAN)] {
+        let adapters = futures_lite::future::block_on(instance.enumerate_adapters(backend));
+        if adapters.iter().any(|adapter| {
+            adapter.get_info().device_type != wgpu::DeviceType::Cpu
+                && adapter.is_surface_supported(&surface)
+        }) {
+            bits |= bit;
+        }
+    }
+    let order = preference.order().map(|backend| BackendChoice {
+        name: if backend == wgpu::Backends::GL { "OpenGL" } else { "Vulkan" },
+        backend,
+    });
+    let reason = String::from("没有可用的 Vulkan/GL 适配器");
     for choice in order {
+        let mut choice_reason = String::from("没有适配器");
         let adapters = futures_lite::future::block_on(instance.enumerate_adapters(choice.backend));
         for adapter in adapters {
             let info = adapter.get_info();
             if info.device_type == wgpu::DeviceType::Cpu {
-                reason = format!("{} 只有软件适配器 {}", choice.name, info.name);
+                choice_reason = format!("只有软件适配器 {}", info.name);
                 continue;
             }
             if !adapter.is_surface_supported(&surface) {
-                reason = format!("{} 适配器不支持当前窗口 surface", choice.name);
+                choice_reason = format!("适配器 {} 不支持当前窗口 surface", info.name);
                 continue;
             }
             let limits = adapter.limits();
@@ -585,7 +708,7 @@ fn create_presenter(
             let (device, queue) = match futures_lite::future::block_on(adapter.request_device(&device_desc)) {
                 Ok(pair) => pair,
                 Err(error) => {
-                    reason = format!("{} 创建设备失败：{error}", choice.name);
+                    choice_reason = format!("创建设备失败：{error}");
                     continue;
                 }
             };
@@ -599,15 +722,15 @@ fn create_presenter(
             }
             let caps = surface.get_capabilities(&adapter);
             let Some(format) = choose_format(&caps) else {
-                reason = format!("{} surface 没有可用格式", choice.name);
+                choice_reason = "surface 没有可用格式".into();
                 continue;
             };
             let Some(alpha_mode) = choose_alpha(&caps) else {
-                reason = format!("{} surface 不支持透明合成", choice.name);
+                choice_reason = "surface 不支持透明合成".into();
                 continue;
             };
             let Some(mut config) = surface.get_default_config(&adapter, width, height) else {
-                reason = format!("{} 无法生成 surface 配置", choice.name);
+                choice_reason = "无法生成 surface 配置".into();
                 continue;
             };
             config.format = format;
@@ -620,7 +743,7 @@ fn create_presenter(
             config.height = height;
             surface.configure(&device, &config);
             if surface_error.load(Ordering::Relaxed) {
-                reason = format!("{} surface 配置失败", choice.name);
+                choice_reason = "surface 配置失败".into();
                 continue;
             }
 
@@ -736,37 +859,28 @@ fn create_presenter(
                 cache: None,
             });
 
-            let canvas = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("sidera-canvas"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            let canvas_view = canvas.create_view(&wgpu::TextureViewDescriptor::default());
+            let (ink, ink_view) = layer_texture(&device, width, height, "sidera-ink");
+            let (ui, ui_view) = layer_texture(&device, width, height, "sidera-ui");
             let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("sidera-canvas-sampler"),
+                label: Some("sidera-layer-sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
                 ..Default::default()
             });
-            let quad_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("sidera-quad"),
-                layout: &quad_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&canvas_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-                ],
-            });
+            let make_bind = |label: &str, view: &wgpu::TextureView| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &quad_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    ],
+                })
+            };
+            let ink_bind = make_bind("sidera-ink-bind", &ink_view);
+            let ui_bind = make_bind("sidera-ui-bind", &ui_view);
             let info = GpuInfo {
                 api: choice.name,
                 name: info.name.clone(),
@@ -784,11 +898,14 @@ fn create_presenter(
                 board_pipeline,
                 quad_pipeline,
                 board_bind,
-                quad_bind,
+                ink_bind,
+                ui_bind,
                 quad_layout,
                 board_buffer,
-                canvas,
-                canvas_view,
+                ink,
+                ink_view,
+                ui,
+                ui_view,
                 width,
                 height,
                 board_on: false,
@@ -800,20 +917,22 @@ fn create_presenter(
                 _xcb: None,
             };
             presenter.rebuild_canvas();
+            AVAILABLE_BACKENDS.store(bits, Ordering::Relaxed);
             return Ok(presenter);
         }
+        log::info!("[GPU] {} 不可用：{}", choice.name, choice_reason);
     }
     Err(reason)
 }
 
 #[cfg(unix)]
-pub fn x11_presenter(window: u32, width: u32, height: u32) -> Result<Presenter, String> {
+pub fn x11_presenter(window: u32, width: u32, height: u32, preference: crate::app::RenderBackend) -> Result<Presenter, String> {
     let xcb = XcbConnection::open().ok_or_else(|| "无法打开 libxcb 连接".to_string())?;
     let display = xcb.display_handle().ok_or_else(|| "无法读取 XCB 连接指针".to_string())?;
     let window_handle = RawWindowHandle::Xcb(raw_window_handle::XcbWindowHandle::new(
         NonZeroU32::new(window).ok_or("无效的 X11 窗口")?,
     ));
-    let mut presenter = create_presenter(display, window_handle, width, height)?;
+    let mut presenter = create_presenter(display, window_handle, width, height, preference)?;
     presenter._xcb = Some(xcb);
     Ok(presenter)
 }
@@ -824,23 +943,42 @@ pub fn wayland_presenter(
     surface_ptr: *mut c_void,
     width: u32,
     height: u32,
+    preference: crate::app::RenderBackend,
 ) -> Result<Presenter, String> {
     let display = NonNull::new(display_ptr).ok_or("无效的 Wayland display")?;
     let surface = NonNull::new(surface_ptr).ok_or("无效的 Wayland surface")?;
     let display_handle = RawDisplayHandle::Wayland(raw_window_handle::WaylandDisplayHandle::new(display));
     let window_handle = RawWindowHandle::Wayland(raw_window_handle::WaylandWindowHandle::new(surface));
-    create_presenter(display_handle, window_handle, width, height)
+    create_presenter(display_handle, window_handle, width, height, preference)
 }
 
 /// Returns true when the render preference stored by the settings UI wants the
 /// GPU path. Environment overrides are intended for field diagnostics.
 pub fn requested() -> bool {
-    match std::env::var("SIDERA_RENDER").ok().as_deref() {
-        Some("cpu") => return false,
-        Some("gpu") | Some("vulkan") | Some("gl") => return true,
+    match std::env::var("SIDERA_RENDER")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "cpu" => return false,
+        "gpu" | "vulkan" | "gl" | "opengl" => return true,
         _ => (),
     }
-    crate::app::load_gpu_render()
+    !crate::app::load_render_compat()
+}
+
+pub fn preferred_backend() -> crate::app::RenderBackend {
+    match std::env::var("SIDERA_RENDER")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "gl" | "opengl" | "gles" => crate::app::RenderBackend::OpenGl,
+        "vulkan" | "vk" => crate::app::RenderBackend::Vulkan,
+        _ => crate::app::load_render_backend(),
+    }
 }
 
 #[cfg(test)]
