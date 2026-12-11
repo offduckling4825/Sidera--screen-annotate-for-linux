@@ -1316,7 +1316,7 @@ impl crate::backend::Backend for X11Plat {
         let px = ((x as f64) * sc).round() as i32;
         let py = ((y as f64) * sc).round() as i32;
         if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ui(pm, px, py);
+            gpu.present(pm, px, py);
         } else {
             let _ = self.x11.put_pixmap(self.render_win, self.render_gc, pm, px, py);
         }

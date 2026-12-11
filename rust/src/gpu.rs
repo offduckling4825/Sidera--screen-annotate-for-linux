@@ -399,10 +399,15 @@ impl Presenter {
             return;
         }
         let row_bytes = w * 4;
-        let mut upload = Vec::with_capacity(row_bytes * h);
+        // Some GL/EGL backends are sensitive to the staging row pitch. Pad to
+        // COPY_BYTES_PER_ROW_ALIGNMENT even though Queue::write_texture is
+        // documented not to require it; Vulkan accepts both forms.
+        let row_pitch = (row_bytes + 255) & !255;
+        let mut upload = Vec::with_capacity(row_pitch * h);
         for row in 0..h {
             let start = ((src_y + row) * src_w + src_x) * 4;
             upload.extend_from_slice(&data[start..start + row_bytes]);
+            upload.resize(upload.len() + (row_pitch - row_bytes), 0);
         }
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -414,11 +419,40 @@ impl Presenter {
             &upload,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(row_bytes as u32),
+                bytes_per_row: Some(row_pitch as u32),
                 rows_per_image: Some(h as u32),
             },
             wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
         );
+    }
+
+    /// Upload a combined CPU-composited region into the ink texture. This is
+    /// the conservative path used until the two-layer uploader is verified on
+    /// all classroom GPUs.
+    pub fn present(&mut self, pm: &Pixmap, x: i32, y: i32) {
+        if self.failed || self.error.load(Ordering::Relaxed) || pm.width() == 0 || pm.height() == 0 {
+            self.failed |= self.error.load(Ordering::Relaxed);
+            return;
+        }
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + pm.width() as i32).min(self.width as i32);
+        let y1 = (y + pm.height() as i32).min(self.height as i32);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        self.upload_rect(
+            &self.ink,
+            pm.data(),
+            pm.width() as usize,
+            (x0 - x) as usize,
+            (y0 - y) as usize,
+            x0 as usize,
+            y0 as usize,
+            (x1 - x0) as usize,
+            (y1 - y0) as usize,
+        );
+        self.dirty = true;
     }
 
     /// Upload only the changed part of the ink canvas. Coordinates are physical.
@@ -597,8 +631,6 @@ impl Presenter {
             }
             pass.set_pipeline(&self.quad_pipeline);
             pass.set_bind_group(0, &self.ink_bind, &[]);
-            pass.draw(0..3, 0..1);
-            pass.set_bind_group(0, &self.ui_bind, &[]);
             pass.draw(0..3, 0..1);
         }
         let submit_started = std::time::Instant::now();

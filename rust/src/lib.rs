@@ -298,37 +298,13 @@ impl Rt {
             None
         });
         if self.backend.gpu_active() {
-            let ui_started = std::time::Instant::now();
-            if let Some(pm) = ui::render_ui_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
-                if std::env::var_os("SIDERA_PERF").is_some() {
-                    log::info!("[PERF] ui render {}x{} {:.2}ms", x2 - x, y2 - y, ui_started.elapsed().as_secs_f64() * 1000.0);
-                }
-                self.backend.present_ui(&pm, x, y);
-            }
-            let scene = (app.whiteboard, app.current_slide);
-            let scene_changed = self.ink_scene.get() != scene;
-            if scene_changed {
-                self.ink_scene.set(scene);
-            }
-            let epoch = app.canvas_epoch.get();
-            let epoch_changed = self.ink_epoch.get() != epoch;
-            if epoch_changed {
-                self.ink_epoch.set(epoch);
-            }
-            let ui_only = app.settings_ui.window_size().is_some()
-                || app.settings_open
-                || app.process_block_open
-                || app.settings_ui.modal()
-                || app.confirm_quit
-                || app.show_diag
-                || app.show_input_group_prompt
-                || app.launch.active();
-            // Always upload the ink damage rect. The previous graph-edit
-            // shortcut could hide touch strokes until a mode switch forced a
-            // full redraw; correctness wins over that micro-optimization.
-            let _ = (scene_changed, epoch_changed);
-            if !ui_only {
-                self.backend.present_ink(&app.canvas, x, y, x2 - x, y2 - y);
+            // Conservative compositor path: tiny-skia produces one region
+            // containing ink + UI (+ board annotations), then it is uploaded
+            // once. The split ink/UI textures are kept for later testing but
+            // must not take over until their partial uploads are proven on
+            // every X11/Wayland driver we support.
+            if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
+                self.backend.present(&pm, x, y);
             }
         } else if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
             self.backend.present(&pm, x, y);
@@ -430,9 +406,9 @@ impl Rt {
     /// visible).
     pub fn clear_overlay(&self, app: &App) {
         if self.backend.gpu_active() {
-            if let Some(pm) = ui::render_ui_region(app, &self.fonts, self.icon.as_ref(),
+            if let Some(pm) = ui::render_region(app, &self.fonts, self.icon.as_ref(),
                 0, 0, app.screen_w, app.screen_h) {
-                self.backend.present_ui(&pm, 0, 0);
+                self.backend.present(&pm, 0, 0);
             }
             return;
         }

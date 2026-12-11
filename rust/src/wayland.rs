@@ -411,6 +411,10 @@ impl Backend for WlPlat {
         let sc = self.scale.get();
         let x = ((x as f64) * sc).round() as i32;
         let y = ((y as f64) * sc).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present(pm, x, y);
+            return;
+        }
         {
             let mut back = self.back.borrow_mut();
             if back.width() != w as u32 || back.height() != h as u32 {
