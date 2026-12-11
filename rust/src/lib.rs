@@ -318,6 +318,9 @@ impl Rt {
             let graph_edit = app.whiteboard
                 && app.coord.is_some_and(|coord| coord.editing)
                 && !app.is_drawing
+                && app.t_prev_pos.is_empty()
+                && app.touch_frame_contacts == 0
+                && !app.t_moved
                 && app.floating.is_none()
                 && !app.select_mode
                 && app.lasso.is_empty();
