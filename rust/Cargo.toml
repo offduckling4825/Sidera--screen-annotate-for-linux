@@ -58,7 +58,10 @@ quick-xml = "0.41"
 
 [profile.release]
 opt-level = 2
-lto = true
-codegen-units = 1
+# Thin LTO + parallel codegen keeps classroom-machine builds practical while
+# still optimizing across crates. Fat LTO/codegen-units=1 made every small
+# source change take ~70 s on one core.
+lto = "thin"
+codegen-units = 4
 panic = "abort"
 strip = true
