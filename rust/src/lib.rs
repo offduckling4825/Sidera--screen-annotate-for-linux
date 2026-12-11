@@ -315,15 +315,6 @@ impl Rt {
             if epoch_changed {
                 self.ink_epoch.set(epoch);
             }
-            let graph_edit = app.whiteboard
-                && app.coord.is_some_and(|coord| coord.editing)
-                && !app.is_drawing
-                && app.t_prev_pos.is_empty()
-                && app.touch_frame_contacts == 0
-                && !app.t_moved
-                && app.floating.is_none()
-                && !app.select_mode
-                && app.lasso.is_empty();
             let ui_only = app.settings_ui.window_size().is_some()
                 || app.settings_open
                 || app.process_block_open
@@ -332,7 +323,11 @@ impl Rt {
                 || app.show_diag
                 || app.show_input_group_prompt
                 || app.launch.active();
-            if !ui_only && (scene_changed || epoch_changed || !graph_edit) {
+            // Always upload the ink damage rect. The previous graph-edit
+            // shortcut could hide touch strokes until a mode switch forced a
+            // full redraw; correctness wins over that micro-optimization.
+            let _ = (scene_changed, epoch_changed);
+            if !ui_only {
                 self.backend.present_ink(&app.canvas, x, y, x2 - x, y2 - y);
             }
         } else if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
