@@ -9,7 +9,7 @@
 轻量、免费、开源：把注意力留给课堂。
 
 [![CI](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml)
-[![阶段](https://img.shields.io/badge/3.3-Electro-rc.2-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)
+[![阶段](https://img.shields.io/badge/3.3-Electro-rc.3-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)
 [![平台](https://img.shields.io/badge/platform-Linux-5a6f69?style=flat-square)](#桌面与安装包兼容性)
 [![许可](https://img.shields.io/badge/license-GPL_v3-5a6f69?style=flat-square)](LICENSE)
 
@@ -27,7 +27,7 @@
 
 | 版本 | 技术栈 | 版本号 | 适用场景 |
 | --- | --- | --- | --- |
-| **Rust 版（主推）** | 纯 Rust，不依赖 Qt / libX11；tiny-skia 光栅化，可选 wgpu 合成 | `3.3-Electro-rc.2` | X11 与 Wayland 通用；轻量、低依赖，适合老机器和国产化教室机 |
+| **Rust 版（主推）** | 纯 Rust，不依赖 Qt / libX11；tiny-skia 光栅化，可选 wgpu 合成 | `3.3-Electro-rc.3` | X11 与 Wayland 通用；轻量、低依赖，适合老机器和国产化教室机 |
 | **C++ / Qt5 版（legacy）** | C++17 + Qt5 | `3.3-Electro-rc.1` | 经典实现，长期在 X11 教室环境验证 |
 
 > Rust 版主程序不硬链接 Qt、libX11 或 Vulkan；基础运行依赖为 `libc6` 与 `libgcc-s1`，Wayland、GPU 等能力按桌面环境动态加载。两套实现使用相同的 `sidera` 包名，安装会替换已有版本，**二选一安装**。
@@ -134,16 +134,16 @@ dpkg --print-architecture
 getconf GNU_LIBC_VERSION
 ```
 
-Rust 版当前为 `3.3-Electro-rc.2`；C++ / Qt5 版（legacy）仍为 `3.3-Electro-rc.1`。两者使用相同的 `sidera` 包名，**二选一安装**：
+Rust 版当前为 `3.3-Electro-rc.3`；C++ / Qt5 版（legacy）仍为 `3.3-Electro-rc.1`。两者使用相同的 `sidera` 包名，**二选一安装**：
 
 ```sh
-sudo apt install ./sidera_3.3-Electro-rc.2_amd64.deb   # amd64
-sudo apt install ./sidera_3.3-Electro-rc.2_arm64.deb   # arm64
+sudo apt install ./sidera_3.3-Electro-rc.3_amd64.deb   # amd64
+sudo apt install ./sidera_3.3-Electro-rc.3_arm64.deb   # arm64
 ```
 
 > 也可以直接用 `dpkg -i`，但推荐 `apt install ./xxx.deb`，让包管理器补齐依赖。不要跳过依赖检查，也不要替换系统 libc。
 
-RPM / Arch 包可由源码构建（见下文），文件名分别为 `sidera-3.3-Electro.rc.2.<arch>.rpm`（RPM 使用 `Version: 3.3` + `Release: Electro.rc.2`）和 `sidera-3.3_electro_rc.2-1-<arch>.pkg.tar.zst`（Arch 的 `pkgver` 不允许 `-`，改用 `_`）。
+RPM / Arch 包可由源码构建（见下文），文件名分别为 `sidera-3.3-Electro.rc.3.<arch>.rpm`（RPM 使用 `Version: 3.3` + `Release: Electro.rc.3`）和 `sidera-3.3_electro_rc.3-1-<arch>.pkg.tar.zst`（Arch 的 `pkgver` 不允许 `-`，改用 `_`）。
 
 ### 2. 选择桌面入口
 
