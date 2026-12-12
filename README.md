@@ -229,4 +229,6 @@ cargo test --locked
 
 [文档目录](docs/README.md) · [项目结构](docs/PROJECT_ANALYSIS.md) · [测试环境](docs/TEST_ENVIRONMENT.md) · [问题清单](docs/ISSUES.md) · [重构计划](docs/REFACTOR_PLAN.md) · [开发计划](TODO.md)
 
-项目作者 **Carl_Jin**，贡献者 **Gary_6Stones**、**ofkuyu**。项目采用 [GNU GPL v3](LICENSE)。[第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md)
+项目作者 **Carl_Jin**，贡献者 **Gary_6Stones**，教程与体验顾问 **ofkuyu**。
+
+项目采用 [GNU GPL v3](LICENSE)。[第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md)

@@ -41,10 +41,10 @@ impl Card {
         }
         let credit_x = (if icon.is_some() { INSET + 28 } else { INSET }) as f32;
         ctx.text(fonts, "项目作者 Carl_Jin", credit_x, 313.0, 12.0, c(palette.muted));
-        let contributors = "定制开发 Gary_6Stones · 教程与反馈 ofkuyu";
+        let credits = "定制开发 Gary_6Stones · 教程与体验顾问 ofkuyu";
         let size = (11.0 * scale).round().max(1.0) / scale;
-        let right = (CARD_WIDTH - INSET) as f32 - fonts.text_width(contributors, size);
-        ctx.text(fonts, contributors, right, 313.0, size, c(palette.muted));
+        let right = (CARD_WIDTH - INSET) as f32 - fonts.text_width(credits, size);
+        ctx.text(fonts, credits, right, 313.0, size, c(palette.muted));
 
         Self { pixels, transform, palette, filled: None, detail: None }
     }
