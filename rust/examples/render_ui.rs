@@ -142,49 +142,58 @@ fn main() {
         if state == launch::LinkState::Waiting { card.save_png(out.join("classroom-startup.png")).unwrap(); }
     }
     startup_states.save_png(out.join("classroom-startup-states.png")).unwrap();
-    let mut reveal = Pixmap::new(1200, 1040).unwrap();
+    let compact = || {
+        let mut a = fresh();
+        a.mode = 0;
+        a.drawing_tools.set_expanded(false);
+        a.drawing_tools.settle();
+        a
+    };
+    // Leave room for the title, both grips and the vertical displacement during a drag.
+    let row_height = compact().sb_height() as u32 + 84;
+    let sheet_height = 60 + 2 * row_height;
+    let mut reveal = Pixmap::new(1200, sheet_height).unwrap();
     reveal.fill(c(0xE8EDE6));
     label(&mut reveal, &fonts, "启动时从中间向上下展开 · 按钮完整显现", 26.0, 40.0, 27.0);
     for (row, right) in [false, true].into_iter().enumerate() {
         for (column, ms) in [1240, 1280, 1340, 1420, 1520, 1620].into_iter().enumerate() {
-            let mut a = fresh();
-            a.mode = 0; a.drawing_tools.set_expanded(false); a.drawing_tools.settle();
+            let mut a = compact();
             let start = std::time::Instant::now();
             a.launch = launch::Launch::begin("GNOME 原生 Wayland · 1280 × 900".into(), true, true, start);
             a.launch.report_link(launch::LinkState::Waiting, start);
             a.launch.advance_at(start + std::time::Duration::from_millis(ms));
-            let sb = ui::sidebar_rect(&a, right);
-            let r = R { x: sb.x.saturating_sub(3), y: sb.y - 3, w: sb.w + 6, h: sb.h + 6 };
+            let r = ui::sidebar_rect(&a, right).with_paint_margin();
             let x = 28.0 + column as f32 * 197.0;
-            let y = 90.0 + row as f32 * 470.0;
+            let y = 90.0 + row as f32 * row_height as f32;
             label(&mut reveal, &fonts, &format!("{} · {} ms", if right { "右侧" } else { "左侧" }, ms - 1240), x, y, 18.0);
             paste(&mut reveal, &crop(&a, &fonts, intro_icon.as_ref(), r), x + 35.0, y + 18.0, 1.0);
         }
     }
     reveal.save_png(out.join("classroom-startup-reveal.png")).unwrap();
-    let mut drag_states = Pixmap::new(960, 1040).unwrap();
+    let mut drag_states = Pixmap::new(960, sheet_height).unwrap();
     drag_states.fill(c(0xE8EDE6));
     label(&mut drag_states, &fonts, "拖拽交互反馈", 26.0, 44.0, 28.0);
     for (row, right) in [false, true].into_iter().enumerate() {
         for (column, title) in ["常态", "按住", "拖动中", "松开"].into_iter().enumerate() {
-            let mut a = fresh();
-            a.mode = 0;
-            a.drawing_tools.set_expanded(false); a.drawing_tools.settle();
-            a.sb_y = if column >= 2 { 195 } else { 180 };
+            let mut a = compact();
+            let offset = if column >= 2 { 15 } else { 0 };
+            a.sb_y = 180 + offset;
             if column == 1 || column == 2 {
                 a.sidebar_drag = Some(ui::SidebarDragFeedback {
                     right,
                 });
             }
             let x = 24.0 + column as f32 * 234.0;
-            let y = 90.0 + row as f32 * 470.0;
+            let y = 90.0 + row as f32 * row_height as f32;
             label(&mut drag_states, &fonts, &format!("{} · {title}", if right { "右侧" } else { "左侧" }), x, y, 20.0);
-            let r = R { x: if right { a.screen_w - 174 } else { 0 }, y: 150, w: 174, h: 430 };
-            paste(&mut drag_states, &crop(&a, &fonts, None, r), x, y + 16.0, 1.0);
+            let r = ui::sidebar_rect(&a, right).with_paint_margin();
+            paste(&mut drag_states, &crop(&a, &fonts, None, r), x + 35.0, y + 16.0 + offset as f32, 1.0);
         }
     }
     drag_states.save_png(out.join("classroom-drag-feedback.png")).unwrap();
-    let mut drawer = Pixmap::new(980, 760).unwrap();
+    let expanded_height = fresh().sb_height() as u32;
+    let drawer_scale = 1.2;
+    let mut drawer = Pixmap::new(980, 140 + (expanded_height as f32 * drawer_scale).ceil() as u32).unwrap();
     drawer.fill(c(0xE8EDE6));
     label(&mut drawer, &fonts, "绘图工具按需展开", 30.0, 44.0, 30.0);
     for (column, title) in ["默认精简", "展开中", "画笔已选中", "清除后", "白板清除后"].iter().enumerate() {
@@ -209,13 +218,13 @@ fn main() {
         }
         let x = 26.0 + column as f32 * 194.0;
         label(&mut drawer, &fonts, title, x, 93.0, 22.0);
-        let r = R { x: a.sb_x_left(), y: a.sb_y, w: a.sb_width(), h: app::sb_height_of(a.sb_scale) };
-        paste(&mut drawer, &crop(&a, &fonts, None, r), x + 28.0, 119.0, 1.2);
+        let r = ui::sidebar_rect(&a, false).with_paint_margin();
+        paste(&mut drawer, &crop(&a, &fonts, None, r), x + 28.0, 119.0, drawer_scale);
     }
     drawer.save_png(out.join("classroom-drawer.png")).unwrap();
 
     // Fixed animation-time snapshots near the bottom edge; no desktop or input.
-    let mut bottom = Pixmap::new(940, 620).unwrap();
+    let mut bottom = Pixmap::new(940, 126 + expanded_height).unwrap();
     bottom.fill(c(0xE8EDE6));
     label(&mut bottom, &fonts, "贴底展开时向上让位，完整留在屏幕内", 26.0, 44.0, 28.0);
     for (i, ms) in [0, 35, 70, 120, 220].into_iter().enumerate() {
