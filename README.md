@@ -1,22 +1,34 @@
 <div align="center">
 
-<img src="sidera.png" width="72" alt="星罗标志">
+<img src="sidera.png" width="64" alt="星罗标志">
 
 # Sidera · 星罗
 
-**在课件上圈画，切到白板推演，翻回原页接着讲。**
+[![CI](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml)
+[![版本 3.3 Electro-rc.1](https://img.shields.io/badge/3.3-Electro--rc.1-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)
+[![发行包下载次数](https://img.shields.io/github/downloads/offduckling4825/Sidera--screen-annotate-for-linux/total?style=flat-square&color=277965)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)
+[![Rust 1.93.1](https://img.shields.io/badge/Rust-1.93.1-966044?style=flat-square)](#从源码构建)
+[![许可 GPL v3](https://img.shields.io/badge/license-GPL_v3-5a6f69?style=flat-square)](LICENSE)
 
-[下载 3.3 RC1](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1) · [快速安装](#安装与开始使用) · [界面预览](#界面预览) · [文档目录](docs/README.md)
+[![平台 Linux](https://img.shields.io/badge/platform-Linux-5a6f69?style=flat-square)](#桌面与安装包兼容性)
+[![X11 与 Wayland](https://img.shields.io/badge/display-X11_%2F_Wayland-476980?style=flat-square)](#桌面与安装包兼容性)
+[![Windows 10 和 11](https://img.shields.io/badge/Windows-10_%2F_11-286dad?style=flat-square)](windows/README.md)
+[![架构 x86-64 和 ARM64](https://img.shields.io/badge/arch-x86--64_%2F_ARM64-5a6f69?style=flat-square)](#安装与开始使用)
+[![WPS 演示联动](https://img.shields.io/badge/WPS-%E6%BC%94%E7%A4%BA%E8%81%94%E5%8A%A8-b54c46?style=flat-square)](wps-addin/README.md)
+
+[下载安装](#安装与开始使用) · [画笔与白板](#界面预览) · [WPS 演示](#在课件上批注与翻页) · [教室部署](README.classroom.md) · [更新记录](CHANGELOG.md) · [文档目录](docs/README.md)
 
 </div>
 
-![星罗在勾股定理课件上批注，红笔写出 9 + 16 = 25，圈出斜边上的正方形面积](docs/assets/readme/3.3-rc1/lesson.png)
+星罗是一款为 Linux 教室触摸屏开发的屏幕批注工具，也有 [Windows 版](windows/README.md)。打开课件、网页或 PDF，点屏幕左边或右边的画笔就能写。点回光标，可以继续操作下面的窗口。笔迹留在屏幕上，不会写进原文件。
 
-星罗是为 Linux 教室触控屏设计的开源批注工具。站在屏幕任意一侧，都能拿起画笔、翻页或打开白板。**不装 WPS 也能批注**，连接 WPS 演示后，还能从当前页放映、预览缩略图并按页找回笔迹。
+![例题放映到第 2 页，在题目下方画出梯子靠墙的示意图，列式求出高度为 4 米](docs/assets/readme/3.3-rc1/hd/ladder.png)
+
+上图中，题干是课件原文，红色下划线、三角形和算式都是放映时加的批注。连上 WPS 演示后，翻到下一页就能接着讲新题，翻回来还能看到这道题的解法。[查看放映原图](docs/assets/readme/3.3-rc1/hd/ladder.png)
 
 ## 安装与开始使用
 
-下表列出星罗 [`3.3-Electro-rc.1` 候选版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)的安装包。也可查看[更新记录](CHANGELOG.md)或选择[其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)。
+下表是 [3.3 Electro RC1 候选版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)的安装包。Linux 上用 `uname -m` 查看架构。`x86_64` 选 x86-64，`aarch64` 选 ARM64。[查看其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)
 
 | 系统 | x86-64 | ARM64 |
 | --- | :---: | :---: |
@@ -25,7 +37,9 @@
 | Arch Linux | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst) | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3_electro_rc.1-1-aarch64.pkg.tar.zst) |
 | [Windows 10 / 11](windows/README.md) | [ZIP](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-windows-x64.zip) | — |
 
-**Debian / Ubuntu** 用户可用 `dpkg --print-architecture` 确认架构。`amd64` 选 x86-64，`arm64` 选 ARM64。下载对应的 DEB，在文件所在目录运行以下命令，核对 SHA-256 后再安装。
+### Debian / Ubuntu
+
+下载对应的 DEB，在文件所在目录打开终端。以下命令会根据本机架构选择文件。
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -34,80 +48,161 @@ sha256sum "$pkg"
 ```
 
 <details>
-<summary>查看两个 RC1 安装包的 SHA-256 与系统依赖</summary>
+<summary>核对 DEB 的 SHA-256 和依赖</summary>
 
 ```text
 1bed59c0ee9f7d55dbd45407a0a30167e2e08b411512e6faef8acd6a19eb0bf3  sidera_3.3-Electro-rc.1_amd64.deb
 1088c9629cfeb7354a5222179374e9351c33d422b00c651bd2c319bc0aa3cda7  sidera_3.3-Electro-rc.1_arm64.deb
 ```
 
-以上两个 DEB 均声明依赖 `libc6 (>= 2.30)`、`libgcc-s1` 和 `python3`。其他构建请用 `dpkg-deb -f "$pkg" Architecture Depends` 检查。批量安装前请按[教室部署指南](README.classroom.md)试装。[旧版 U 盘工具](tools/usb-kit/README.md)面向特定的 ARM64 / X11 教室，不能直接装入此处的 RC1。
+这两个安装包都依赖 `libc6 (>= 2.30)`、`libgcc-s1` 和 `python3`。其他版本可用 `dpkg-deb -f "$pkg" Architecture Depends` 查看。
 
 </details>
+
+核对无误后，在同一个终端安装。
 
 ```sh
 sudo apt install "./$pkg"
 ```
 
-1. **打开星罗。** 首次连接 WPS 前，先保存文档并退出 WPS。使用 GNOME Wayland 时，请先看[桌面入口](#桌面与安装包兼容性)。其他桌面可直接从应用菜单启动 **Sidera**。
-2. **试写一笔。** 点任一侧的画笔书写，再点光标就能操作下方的课件、网页或 PDF。
-3. **连接 WPS（可选）。** 星罗会自动登记加载项。现在打开 WPS 演示，在「批注联动 → 连接状态」中检查连接。
+<details>
+<summary>Fedora、Arch Linux 和 Windows 的安装方法</summary>
+
+在下载目录中运行与发行版对应的命令。下面以 x86-64 为例，ARM64 请把文件名里的 `x86_64` 换成 `aarch64`。
+
+**Fedora**
+
+```sh
+sudo dnf install ./sidera-3.3-Electro.rc.1.x86_64.rpm
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
+```
+
+**Windows 10 / 11 x64**
+
+把 ZIP 完整解压到固定目录，保留 `fonts/`、`wps-addin/` 和 `sidera.ico`，双击 `sidera.exe`。校验值、自启动和多屏测试情况见 [Windows 版说明](windows/README.md#当前状态)。
+
+</details>
+
+### 第一次启动
+
+1. 要用 WPS 联动，先保存课件并退出 WPS。只用屏幕批注和白板可以跳过这一步。
+2. 在应用菜单打开 **Sidera**。GNOME Wayland 用户请先按[桌面说明](#桌面与安装包兼容性)安装扩展。
+3. 打开一份文档，点侧栏的画笔写几个字，再点光标试着滚动文档。普通网页和 PDF 滚动时，笔迹仍在原来的屏幕位置，往下讲之前可以先清空。
+4. 需要联动时，重新打开 WPS 演示，在「批注联动 → 连接状态」中检查连接。把课件切到前台，看看两侧显示的页码是否和课件一致。
+
+给多间教室装机时，建议先用授课账号在一台机器上做一次[试讲验收](README.classroom.md#试讲验收)。[旧版 U 盘工具](tools/usb-kit/README.md)只适用于指定的 ARM64 / X11 环境，不能直接换入这里的 RC1 安装包。
 
 ## 界面预览
 
+### 换笔、擦除和撤销
+
+点一下画笔开始写，再点一次选颜色和粗细。橡皮也一样，再点一次就能调大小。站在哪边就用哪边的工具栏，面板会在手边展开。
+
+![左侧画笔面板选中红色 5 px，右侧橡皮面板选中 60 px，底部可清空当前页](docs/assets/readme/3.3-rc1/hd/tools.png)
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 写细字或圈出重点 | 画笔有 10 种颜色，笔宽可选 2、3、5、10 px。 |
+| 擦掉一个字或一行算式 | 橡皮可选 20、30、60、80 px。触摸屏能上报接触面积时，也可以用手掌擦。 |
+| 刚写错了一笔 | 点「撤销」。当前页最多可回退 12 步，切页后撤销记录重置。 |
+| 擦掉整页笔迹 | 点「清空」或橡皮面板里的「清空当前页」。白板上的坐标系和曲线会保留。 |
+| 不小心点了清空 | **先点「恢复」，再继续写。** 星罗只保留最近一次清掉的非空笔迹。回到原来的模式和页面，页面仍为空时才能恢复。 |
+
+在支持多点触摸的屏幕上，可以几个人同时写。手掌放上去却画出一条线时，先检查「设置 → 常规」里的大触点阈值，默认值为 64 px。设备或桌面没有上报触点大小时，请直接点橡皮。
+
 ### 在课件上批注与翻页
 
-| 放映前，选好画笔 | 放映中，预览目标页 |
-| :---: | :---: |
-| ![课件第 5 页，右侧展开十色画笔面板，选中红色 5 像素笔](docs/assets/readme/3.3-rc1/pen.png) | ![深色模式下从课件第 8 页预览第 6 页，右侧显示拨轮和缩略图](docs/assets/readme/3.3-rc1/page-preview.png) |
+在 WPS 演示中选好起始页。侧栏出现绿色的「开始放映」时，点它就能从当前页开始。放映中，这个位置会换成红色的「结束放映」。
 
-- **圈出重点。** 再点一次画笔可换颜色和笔宽。点「撤销」回退一步，点「清空」后还能用「恢复」找回本页笔迹。
-- **回看例题。** WPS 联动且支持跳页时，点页码，拨动或输入目标页码。放映中可点缩略图或「跳转」确认。页内动画不会切走当前批注。
-- **保留批注。** 同一次放映中可翻回原页查看笔迹。开始或结束联动放映时，星罗会清空课件批注。需要留存的内容请提前截图。
-- **给课件让位。** 按住工具栏顶部或底部拖动，点顶部箭头可收起。点任一侧的画笔或页码，面板就会在这一侧打开。
+<details>
+<summary>查看放映前的工具栏和当前页码</summary>
+
+![放映前停在勾股定理第 1 页，左右两侧显示 1/3 和绿色的开始放映按钮](docs/assets/readme/3.3-rc1/hd/before-show.png)
+
+</details>
+
+用上下箭头翻页。播放同一页里的动画时，已写的内容留在原处。换到另一张幻灯片时，星罗才会切换这一页的笔迹。
+
+讲到第 3 页，学生问「梯子原来搭了多高？」这时可以点侧栏的「3 / 3」，把拨轮拨到第 2 页，或直接输入页码。点一下缩略图，就能回看第 2 页算出的 4 米。
+
+![当前讲到第 3 页，右侧选页框正在预览第 2 页的梯子例题](docs/assets/readme/3.3-rc1/hd/page-preview.png)
+
+只有 WPS 能提供完整页码并且支持跳页时，才能打开选页框。看不到缩略图时，可以直接点「跳转」。如果只看到 Esc，找不到课件页码，请看[联动状态说明](wps-addin/README.md#按钮与页码状态)。
+
+> [!IMPORTANT]
+> **要把解题过程留给学生，请在结束放映前点「截图」。** 看到「已保存」后，检查图片目录中的 PNG，或试着粘贴到文档里。开始和结束联动放映时，星罗都会清空课件批注。退出程序也不会自动保存笔迹。
 
 ### 切到白板，展开推导
 
-| 白板 · 编辑椭圆 | 绿板 · 手写推导 |
-| :---: | :---: |
-| ![白板上的椭圆、焦点和旋转柄，底栏可调格距、轴比与大小](docs/assets/readme/3.3-rc1/ellipse.png) | ![绿板上用白笔和黄笔画出直角三角形，逐步验算勾股定理](docs/assets/readme/3.3-rc1/green-board.png) |
+题目下面写不下了，点侧栏的「白板」。课件上的批注会暂时收起。白板有 10 页，用上下箭头翻页，点页码可以直接选页。点「背景颜色」可换成绿板，适合用白笔写算式，再用黄笔标出结果。
 
-白板有 **10 页**，独立于课件。每页可以放一个坐标系、椭圆、双曲线或抛物线。拖动中心移动图形，拖圆柄旋转，点参数值可直接输入。需要给下一步腾地方时，用「框选」移走一组笔迹。
+![绿板上画出三条边分别为 3、4、5 的直角三角形，用黄色标出 9 加 16 等于 25](docs/assets/readme/3.3-rc1/hd/green-board.png)
 
-> [!IMPORTANT]
-> **退出白板前，先截图保存要留下的板书。** 切回课件会清除本次白板的笔迹和图形，并恢复课件上的批注。退出星罗后，批注也不会自动保存。
+要给下一行腾地方，点底部的「框选」，框住一组笔迹后拖动，点「完成」放下。想保留原来的位置就点「取消」。
+
+底部还可以插入坐标系、椭圆、双曲线或抛物线，每页放一个。拖中心点移动图形，拖旁边的圆柄旋转。点参数值可以直接输入数值。调整好后点「完成」回到画笔。想再改这个图形，点侧栏的光标就能继续编辑。
+
+![白板上正在调整半长轴为 5、半短轴为 3 的椭圆，可见焦点、旋转柄和底部参数栏](docs/assets/readme/3.3-rc1/hd/ellipse.png)
+
+点「归位」让图形回到屏幕中央并转正，格距和大小保持不变。「移除」只去掉图形，写在旁边的算式还在。
+
+**退出白板会清掉全部 10 页的笔迹和图形。** 要保留几页板书，就先逐页截图。点侧栏的「退出」回到课件，原先的课件批注会重新显示。
 
 ### 调整工具栏与阅读方式
 
-| 浅色 · 外观设置 | 深色 · 实验性功能 |
-| :---: | :---: |
-| ![外观设置显示主题色、工具栏不透明度、大小和垂直位置](docs/assets/readme/3.3-rc1/appearance.png) | ![深色设置中的长页面连续滚动与页面预览缓存，两个开关均关闭](docs/assets/readme/3.3-rc1/experiments.png) |
+工具栏挡住题目时，按住顶部或底部上下拖动，也可以点顶端箭头收起。需要把按钮调大时，从托盘打开「设置 → 外观」，调节「工具栏大小」。默认是 100%，可调范围为 50%–140%。
 
-在托盘打开「设置 → 外观」，可选择浅色、深色或跟随系统，白板底色和笔迹颜色保持不变。工具栏大小可调至 50%–140%。
+<details>
+<summary>外观设置 · 主题、透明度与工具栏大小</summary>
 
-阅读长文档时，可在「实验性功能」开启「长页面连续滚动」，拖动侧栏滚轮调速，松手即停。
+![浅色外观设置，工具栏大小 100%，垂直位置 50%，不透明度 80%](docs/assets/readme/3.3-rc1/hd/appearance.png)
 
-RC1 授课时建议**保持「页面预览缓存」关闭**。开启后可预取相邻页缩略图，但连续翻页再返回时，[部分旧页笔迹可能丢失](docs/ISSUES.md#s05--页缓存静默丢失与容量差异)。默认关闭此项也能使用选页预览。
+工具栏可以选浅色、深色或跟随系统。切换主题不会改变白板底色和笔迹颜色。开启「放映时淡化工具栏」后，闲置 6 秒会变淡，轻点即可恢复。
 
-*以上 7 张图由 RC1 的 Rust 界面绘制代码离线生成，使用示例课件、笔迹与模拟的 WPS 联动状态。[查看旧版截图](docs/assets/screenshots/README.md)*
+</details>
+
+<details>
+<summary>实验性功能 · 长页面连续滚动与页面预览缓存</summary>
+
+![深色设置中的长页面连续滚动和页面预览缓存，两个开关默认关闭](docs/assets/readme/3.3-rc1/hd/experiments.png)
+
+看长网页或 PDF 时，可以开启「长页面连续滚动」。关闭白板，把浏览器或阅读器切到前台。拖动侧栏滚轮可以调速，松手停止。联动的 WPS 演示在前台时，侧栏会让出这个位置给翻页键和页码。
+
+</details>
+
+RC1 课堂使用建议**保持「页面预览缓存」关闭**。默认就能预览选中页。开启后会预取附近几页的缩略图，连续翻页再返回时，[部分旧页的笔迹可能丢失](docs/ISSUES.md#s05--页缓存静默丢失与容量差异)。
+
+*预览中的课件由 PowerPoint 导出。工具栏、笔迹和白板用星罗 3.3 RC1 的 Rust 绘制代码生成，WPS 联动状态为模拟。全屏图按 2240 × 1260 桌面、100% 工具栏大小绘制，原图为 4480 × 2520。画笔、橡皮和设置面板展示局部。[上一版课件示例](docs/assets/readme/3.3-rc1/lesson.png) · [历史截图](docs/assets/screenshots/README.md)*
 
 ## 桌面与安装包兼容性
 
-| 使用环境 | 如何启动 | 注意事项 |
+Linux 下可以用 `echo "$XDG_SESSION_TYPE"` 查看当前会话类型。切换启动方式前，请先从托盘退出已经运行的星罗。
+
+| 桌面 | 启动方式 | 注意事项 |
 | --- | --- | --- |
-| X11 | 打开 **Sidera** | 需要桌面合成器支持透明显示。触摸优先使用 XInput 2.2。 |
-| GNOME Wayland | 以普通用户运行 `sidera-gnome-install`，保存工作并注销重登，再选 **Sidera（GNOME 原生）** | [扩展](compat/gnome-extension/README.md)声明支持 GNOME 46–50，各版本实测范围见[测试记录](docs/TEST_ENVIRONMENT.md)。 |
-| 支持 layer-shell 的 Wayland 桌面 | 打开 **Sidera** | 翻页、截图和剪贴板能力取决于合成器与可用协议。 |
-| 需要 XWayland 的桌面 | 退出已运行的星罗，选 **Sidera（兼容模式）** | 部分 Mutter / XWayland 组合存在[兼容性限制](docs/audit/COMPATIBILITY_2026-10-24.md)。 |
+| X11 | 打开 **Sidera** | 透明显示需要桌面合成器。触摸优先使用 XInput 2.2。 |
+| GNOME Wayland | 普通用户运行 `sidera-gnome-install`，保存工作并注销重登，再打开 **Sidera（GNOME 原生）** | [扩展](compat/gnome-extension/README.md)声明支持 GNOME 46–50，各版本的验证情况见[测试记录](docs/TEST_ENVIRONMENT.md)。 |
+| 支持 layer-shell 的 Wayland 桌面 | 打开 **Sidera** | 翻页、截图和剪贴板功能取决于合成器提供的协议。 |
+| 需要 XWayland 的桌面 | 打开 **Sidera（兼容模式）** | 部分 Mutter / XWayland 组合有[兼容性限制](docs/audit/COMPATIBILITY_2026-10-24.md)。 |
 
-<details>
-<summary>没有课件页码、触摸不灵或无法启动时怎么排查？</summary>
+### 常见问题
 
-- **没有页码。** 保存文档并退出 WPS，在「设置 → 加载项」中重新登记加载项，或用普通用户执行 `sidera-wps-addin-install`。重新打开 WPS 演示，核对[按钮与页码状态](wps-addin/README.md#按钮与页码状态)。未连接时仍可书写，翻页取决于桌面的按键模拟能力。
-- **手掌擦除没有触发。** 检查设备是否上报触点面积。X11 缺少触摸类时可回退到 evdev，需有设备读取权限。详见[教室部署指南](README.classroom.md)。
-- **启动失败。** 查看 `${XDG_STATE_HOME:-$HOME/.local/state}/sidera/startup-error.log`。能打开设置时，可从「关于」查看「系统诊断」和「运行日志」。反馈前请移除个人路径和课件信息。
+**怎样用键盘切换画笔和光标？**
 
-</details>
+X11、GNOME 原生模式和 Windows 默认使用 `Ctrl+Shift+D`。其他 Wayland 桌面可在系统快捷键里绑定 `sidera --toggle`。放映时星罗会尝试接管 `Ctrl+P`，与其他程序冲突时可直接点侧栏画笔。
+
+**WPS 里找不到「批注联动」怎么办？**
+
+保存课件并退出 WPS。在星罗的「设置 → 加载项」中点「重新登记加载项」，再打开 WPS 演示。Linux 也可用普通用户运行 `sidera-wps-addin-install`。仍然看不到选项卡时，请确认 WPS 允许使用 JS 加载项，参见[加载项排查步骤](wps-addin/README.md#部署与使用)。
+
+**星罗没有启动，去哪里找日志？**
+
+Linux 启动错误记录在 `${XDG_STATE_HOME:-$HOME/.local/state}/sidera/startup-error.log`。如果能打开设置，在「关于」里查看「系统诊断」和「运行日志」。发日志前请去掉个人路径和课件信息。
 
 ## 从源码构建
 
@@ -130,8 +225,8 @@ cargo test --locked
 
 ## 参与项目
 
-欢迎在 [Sidera Issues](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 反馈问题或分享课堂使用建议。报告故障时请附上[复现信息](CONTRIBUTING.md#有用的问题反馈)。安全问题请按[安全政策](SECURITY.md)私密报告。提交代码或文档时，请从 `main` 创建短分支，按[协作约定](AGENTS.md)向 `main` 提交 PR。
+在 [Issues](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 反馈问题时，请写明星罗版本、系统、桌面会话、输入设备和[复现步骤](CONTRIBUTING.md#有用的问题反馈)。涉及安全的问题请按[安全政策](SECURITY.md)私密报告。提交改动前请阅读[贡献指南](CONTRIBUTING.md)和[协作约定](AGENTS.md)，从 `main` 创建短分支，向 `main` 提交 PR。
 
-[文档目录](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [项目结构](docs/PROJECT_ANALYSIS.md) · [测试环境](docs/TEST_ENVIRONMENT.md) · [问题清单](docs/ISSUES.md) · [重构计划](docs/REFACTOR_PLAN.md)
+[文档目录](docs/README.md) · [项目结构](docs/PROJECT_ANALYSIS.md) · [测试环境](docs/TEST_ENVIRONMENT.md) · [问题清单](docs/ISSUES.md) · [重构计划](docs/REFACTOR_PLAN.md) · [开发计划](TODO.md)
 
-项目作者 **Carl_Jin**，贡献者 **Gary_6Stones**、**ofkuyu**。项目沿用 [GNU GPL v3](LICENSE) · [第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md) · [开发计划](TODO.md)
+项目作者 **Carl_Jin**，贡献者 **Gary_6Stones**、**ofkuyu**。项目采用 [GNU GPL v3](LICENSE)。[第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md)
