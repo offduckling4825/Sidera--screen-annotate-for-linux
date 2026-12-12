@@ -357,7 +357,8 @@ impl Rt {
         if let Some(r) = ui::control_rect(app, control) {
             let bounds = match control {
                 ui::Control::Sidebar(..) | ui::Control::Popup(_) | ui::Control::PageCount(_) | ui::Control::Whiteboard(_)
-                | ui::Control::PagePicker(ui::PagePickerHit::Cancel | ui::PagePickerHit::Jump) => r.with_paint_margin(),
+                | ui::Control::PagePicker(ui::PagePickerHit::Cancel | ui::PagePickerHit::Jump | ui::PagePickerHit::Thumb)
+                    => r.with_paint_margin(),
                 _ => r,
             };
             self.redraw(app, bounds);
@@ -2681,6 +2682,11 @@ pub fn on_release(rt: &Rt, app: &mut App, ip: &mut Ip, wps: Option<&WpsBridge>, 
         if let Some(press) = app.press.as_mut() {
             press.active = activate;
             press.release();
+            // A quick tap can close the picker before the first pressed frame.
+            // Carry the release highlight over to the same side's page counter.
+            if activate && control == ui::Control::PagePicker(ui::PagePickerHit::Thumb) {
+                press.control = ui::Control::PageCount(app.popup_on_right);
+            }
         }
         if activate {
             if let Some((button, right)) = control.tool_segment() {

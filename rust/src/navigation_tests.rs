@@ -1096,6 +1096,74 @@ fn clicking_the_page_preview_jumps_to_the_selected_page() {
     on_release(&rt, &mut app, &mut ip, None, x, y, 1);
     assert!(app.page_picker.is_none());
     assert_eq!(app.current_slide, 3);
+    assert!(app.press.is_some_and(|p| p.control == ui::Control::PageCount(false) && p.active && p.until.is_some()));
+}
+
+#[test]
+fn board_preview_tracks_the_finger_and_cancels_outside() {
+    let (rt, mut app, mut ip) = ui_fixture();
+    app.configure_geometry(960, 540, 1.25);
+    app.toggle_whiteboard();
+    app.drawing_tools.settle();
+    open_page_picker(&rt, &mut app, true);
+    app.open_anim = 0;
+    app.page_picker.as_mut().unwrap().set_selected(3);
+    let r = ui::page_picker_thumb_rect(&app);
+    let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+    let idle = rendered_page_preview(&rt, &app);
+    let center = |pm: &Pixmap| pm.pixel(pm.width() / 2, pm.height() / 2).unwrap();
+    handle_touch(&rt, &mut app, &mut ip, None, 1, x, y, TouchKind::Begin, 1.0);
+    let down = rendered_page_preview(&rt, &app);
+    assert_ne!(center(&down), center(&idle), "the tint must cover the board image");
+    assert_eq!(app.current_slide, 1);
+    handle_touch(&rt, &mut app, &mut ip, None, 1, r.x - 1, y, TouchKind::Update, 1.0);
+    assert!(rendered_page_preview(&rt, &app).data() == idle.data());
+    handle_touch(&rt, &mut app, &mut ip, None, 1, x, y, TouchKind::Update, 1.0);
+    assert!(rendered_page_preview(&rt, &app).data() == down.data());
+    // The final motion may only arrive with the lift.
+    handle_touch(&rt, &mut app, &mut ip, None, 1, r.x - 1, y, TouchKind::End, 0.0);
+    assert_eq!(app.current_slide, 1);
+    assert!(app.page_picker.is_some());
+    assert!(rendered_page_preview(&rt, &app).data() == idle.data());
+}
+
+#[test]
+fn wps_preview_keeps_press_feedback_when_the_thumbnail_arrives() {
+    let (rt, mut app, mut ip) = ui_fixture();
+    app.theme.preference = ui_theme::Preference::Dark;
+    let bridge = WpsBridge::from_listener(std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap());
+    {
+        let mut s = bridge.shared.lock().unwrap();
+        s.connected = true; s.last_seen = now_ms(); s.real_pos = 3;
+        s.page_index = 3; s.page_total = 20; s.can_jump = true; s.deck_epoch = 10;
+    }
+    let update = WpsUpdate { connected: true, events: vec![] };
+    tick_shared(&rt, &mut app, &mut ip, Some(&bridge), &update, &mut Timers::new(), false);
+    open_page_picker(&rt, &mut app, true);
+    app.open_anim = 0;
+    app.page_picker.as_mut().unwrap().set_selected(8);
+    let r = ui::page_picker_thumb_rect(&app);
+    let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+    let idle = rendered_page_preview(&rt, &app);
+    let original = app.current_slide;
+    on_press(&rt, &mut app, &mut ip, Some(&bridge), x, y, 1);
+    let placeholder = rendered_page_preview(&rt, &app);
+    let mid_y = placeholder.height() / 2;
+    assert_ne!(placeholder.pixel(2, mid_y), idle.pixel(2, mid_y));
+    let mut slide = Pixmap::new(16, 9).unwrap();
+    slide.fill(tiny_skia::Color::WHITE);
+    app.thumbs.insert((10, 8), slide);
+    let down = rendered_page_preview(&rt, &app);
+    let center = down.pixel(down.width() / 2, down.height() / 2).unwrap();
+    assert_ne!(center, tiny_skia::Color::WHITE.to_color_u8().premultiply());
+    assert!(bridge.shared.lock().unwrap().queue.is_empty());
+    on_release(&rt, &mut app, &mut ip, Some(&bridge), x, y, 1);
+    assert!(app.page_picker.is_none());
+    assert_eq!(app.current_slide, original, "wait for WPS to report the new page");
+    assert!(app.press.is_some_and(|p| p.control == ui::Control::PageCount(true) && p.active && p.until.is_some()));
+    let state = bridge.shared.lock().unwrap();
+    assert_eq!(state.queue.len(), 1);
+    assert_eq!(state.queue[0].2, "GOTO 8 10");
 }
 
 #[test]

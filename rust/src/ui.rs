@@ -313,7 +313,7 @@ pub fn control_rect(app: &App, control: Control) -> Option<R> {
 fn draw_press_feedback(app: &App, ctx: &mut Ctx) {
     let palette = ctx.palette;
     let Some(press) = app.press.filter(|p| p.active && !p.expired()) else { return };
-    // Toolbar controls paint their pressed face underneath their own glyph.
+    // The toolbar and popups draw their own feedback as part of the control.
     if matches!(press.control, Control::Sidebar(..) | Control::PageCount(_) | Control::Popup(_)
         | Control::PagePicker(_) | Control::Whiteboard(_)) { return; }
     if !control_enabled(app, press.control) { return; }
@@ -322,7 +322,6 @@ fn draw_press_feedback(app: &App, ctx: &mut Ctx) {
         | Control::Picker(crate::settings_state::PickerHit::Field | crate::settings_state::PickerHit::Hue | crate::settings_state::PickerHit::Edit(_))
         | Control::Editor(_) | Control::Setting(SetHit::EditSlider(_) | SetHit::InspectorPage(_))
         | Control::Process(ProcessHit::ScrollUp | ProcessHit::ScrollDown)) { return; }
-    let inset = R { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 };
     let filled_action = matches!(press.control, Control::Setting(SetHit::Done) | Control::DiagClose)
         || matches!(press.control, Control::Setting(SetHit::Theme(p)) if p == app.theme.preference);
     let feedback = if matches!(press.control, Control::Setting(SetHit::Quit)) {
@@ -332,8 +331,14 @@ fn draw_press_feedback(app: &App, ctx: &mut Ctx) {
     } else {
         palette.accent
     };
-    ctx.fill_round(inset, 9.0, alpha(feedback, 32));
-    ctx.stroke_round(inset, 9.0, c(feedback), 2.0);
+    draw_press_overlay(ctx, r, 9.0, feedback);
+}
+
+fn draw_press_overlay(ctx: &mut Ctx, r: R, radius: f32, ink: u32) {
+    let inset = R { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 };
+    if inset.w <= 0 || inset.h <= 0 { return; }
+    ctx.fill_round(inset, radius, alpha(ink, 32));
+    ctx.stroke_round(inset, radius, c(ink), 2.0);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2079,6 +2084,10 @@ fn draw_page_picker_content(app: &App, fonts: &Fonts, ctx: &mut Ctx) {
                 Some(image) => draw_thumbnail(ctx, R { x: thumb.x + 3, y: thumb.y + 3, w: thumb.w - 6, h: thumb.h - 6 }, image),
                 None => centered_glyph(ctx, Glyph::Document, thumb, 28.0, c(palette.muted), c(palette.muted)),
             },
+        }
+        // Paint over the image so an opaque slide or board cannot hide the press.
+        if Control::PagePicker(PagePickerHit::Thumb).pressed(app) {
+            draw_press_overlay(ctx, thumb, 6.0, palette.accent);
         }
     }
     let wheel = page_picker_control_rect(app, PagePickerHit::Wheel);
