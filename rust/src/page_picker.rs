@@ -1,4 +1,4 @@
-//! A bounded page wheel. Selection is a preview; only the Jump button commits it.
+//! A bounded page wheel. Tapping the preview or the Jump button commits the selection.
 use std::time::{Duration, Instant};
 
 pub const ROW: f64 = 44.0;

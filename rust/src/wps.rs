@@ -52,6 +52,7 @@ pub enum WpsEvent {
     SlideshowBegin(i32),
     SlideshowEnd,
     RealPos(i32),
+    ToolbarPos(i32),
 }
 
 #[derive(Default)]
@@ -914,6 +915,8 @@ fn handle_line(shared: &Arc<Mutex<WpsShared>>, raw: &str) {
         if s.real_pos < 1 || changed_deck {
             if changed_deck { s.queue.clear(); }
             s.events.push(WpsEvent::SlideshowBegin(pos));
+        } else if extract_str(line, "nav=") == Some("toolbar") {
+            s.events.push(WpsEvent::ToolbarPos(pos));
         } else {
             s.events.push(WpsEvent::RealPos(pos));
         }
@@ -1358,6 +1361,14 @@ impl WpsBridge {
         (s.connected && now_ms() - s.last_seen <= 3000 && s.real_pos > 0 && !s.whiteboard).then_some(s.real_pos)
     }
 
+    // A position received after take_events() must be applied together with
+    // its source on the next tick, not as an external turn in this one.
+    pub(crate) fn position_for_resync(&self) -> Option<i32> {
+        let s = self.shared.lock().unwrap();
+        (s.events.is_empty() && s.connected && now_ms() - s.last_seen <= 3000
+            && s.real_pos > 0 && !s.whiteboard).then_some(s.real_pos)
+    }
+
     pub fn start_available(&self) -> bool {
         let s = self.shared.lock().unwrap();
         s.test_mode && s.connected && now_ms() - s.last_seen <= 3000 && s.can_start && s.real_pos < 1 && !s.whiteboard
@@ -1508,6 +1519,20 @@ impl WpsBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_origin_is_scoped_to_the_reported_position() {
+        let bridge = WpsBridge::from_listener(TcpListener::bind(("127.0.0.1", 0)).unwrap());
+        handle_line(&bridge.shared, "EVENT SlideShowBegin pos=1 sid=show");
+        bridge.take_events();
+        handle_line(&bridge.shared, "EVENT SlideShowNextClick pos=1 nav=toolbar sid=show");
+        handle_line(&bridge.shared, "EVENT SlideShowState pos=2 sid=show");
+        handle_line(&bridge.shared, "EVENT SlideShowNextSlide pos=3 nav=toolbar sid=show");
+        assert_eq!(bridge.position_for_resync(), None, "let the pending events apply first");
+        assert!(matches!(bridge.take_events().as_slice(), [WpsEvent::RealPos(2), WpsEvent::ToolbarPos(3)]));
+        handle_line(&bridge.shared, "EVENT SlideShowState pos=4 sid=show");
+        assert!(matches!(bridge.take_events().as_slice(), [WpsEvent::RealPos(4)]));
+    }
 
     #[test]
     fn conflicting_duplicate_window_cannot_end_or_jump_the_active_show() {

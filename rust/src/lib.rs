@@ -362,7 +362,8 @@ impl Rt {
         if let Some(r) = ui::control_rect(app, control) {
             let bounds = match control {
                 ui::Control::Sidebar(..) | ui::Control::Popup(_) | ui::Control::PageCount(_) | ui::Control::Whiteboard(_)
-                | ui::Control::PagePicker(ui::PagePickerHit::Cancel | ui::PagePickerHit::Jump) => r.with_paint_margin(),
+                | ui::Control::PagePicker(ui::PagePickerHit::Cancel | ui::PagePickerHit::Jump | ui::PagePickerHit::Thumb)
+                    => r.with_paint_margin(),
                 _ => r,
             };
             self.redraw(app, bounds);
@@ -2169,8 +2170,16 @@ pub fn handle_btn(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>, k: Btn, right
             app.undo_last();
             rt.redraw_full(app);
         }
-        Btn::Prev => go_prev(rt, app, wps),
-        Btn::Next => go_next(rt, app, wps),
+        Btn::Prev | Btn::Next => {
+            let from = app.current_slide;
+            if k == Btn::Prev { go_prev(rt, app, wps); }
+            else { go_next(rt, app, wps); }
+            // Local pages and simulated keys switch synchronously. Linked WPS
+            // reports the actual change later, possibly after a slide animation.
+            if app.current_slide != from || (app.wps_navigation_ready && app.drawing_tools.toolbar_turn_pending()) {
+                app.drawing_tools.defer_toolbar_turn_at(Instant::now());
+            }
+        }
         Btn::Exit => exit_presentation(rt, app, wps),
         Btn::Whiteboard => {
             close_all_popups(rt, app);
@@ -2574,6 +2583,11 @@ pub fn on_release(rt: &Rt, app: &mut App, ip: &mut Ip, wps: Option<&WpsBridge>, 
         if let Some(press) = app.press.as_mut() {
             press.active = activate;
             press.release();
+            // A quick tap can close the picker before the first pressed frame.
+            // Carry the release highlight over to the same side's page counter.
+            if activate && control == ui::Control::PagePicker(ui::PagePickerHit::Thumb) {
+                press.control = ui::Control::PageCount(app.popup_on_right);
+            }
         }
         if activate {
             if let Some((button, right)) = control.tool_segment() {
@@ -3174,7 +3188,7 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
                     t.unlinked_wps_fullscreen = false;
                     finish_presentation(rt, app);
                 }
-                WpsEvent::RealPos(pos) => {
+                WpsEvent::RealPos(pos) | WpsEvent::ToolbarPos(pos) => {
                     if app.whiteboard {
                         app.saved_slide = pos;
                         app.wps_real_pos = pos;
@@ -3188,6 +3202,9 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
                     } else {
                         app.current_slide = pos;
                         app.load_page(pos);
+                    }
+                    if matches!(ev, WpsEvent::ToolbarPos(_)) {
+                        app.drawing_tools.defer_toolbar_turn_at(Instant::now());
                     }
                     repaint = true;
                 }
@@ -3254,7 +3271,7 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
     // Reconnecting to the same reported slide need not emit a new WPS event.
     // Reconcile the locally estimated page without filing its ink under an old page.
     if app.wps_debug && wps_visible && !app.whiteboard {
-        if let Some(pos) = wps_bridge.and_then(|w| w.position()) {
+        if let Some(pos) = wps_bridge.and_then(WpsBridge::position_for_resync) {
             if app.current_slide != pos {
                 app.switch_page(pos);
                 rt.redraw_full(app);

@@ -230,10 +230,11 @@ function bridgeStream() {
         id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), sequence: 0 }
     return stream
 }
-function bridgeStateMessage(name, st) {
+function bridgeStateMessage(name, st, toolbar) {
     var message = 'EVENT ' + name + ' pos=' + st.pos + ' click=' + st.click + ' ready=' + st.ready
     if (st.page > 0 || st.total > 0) message += ' page=' + st.page + ' total=' + st.total
     if (st.jump === 1 && st.deck > 0) message += ' jump=1 deck=' + st.deck
+    if (toolbar) message += ' nav=toolbar'
     // Identify this add-in instance so multiple WPS windows can be told apart.
     message += ' sid=' + encodeURIComponent(bridgeStream().id)
     return message
@@ -295,6 +296,34 @@ function bridgeSetPointerArrow(view) {
     bridgeChannelLog('CURSOR ' + target)
     return true
 }
+// WPS 可能在 Next/Previous 返回前同步触发多个事件。只在调用期间暂存，
+// 不把来源留给稍后的轮询，否则页内动画后的键盘翻页也会被当作侧栏操作。
+var _navigationEvents = null
+function bridgeNavigate(view, cmd) {
+    var before = bridgeState()
+    var events = [], after = null
+    _navigationEvents = events
+    try {
+        if (cmd === 'NEXT') view.Next()
+        else view.Previous()
+        after = bridgeState()
+        bridgeSend('COMMAND_OK ' + cmd)
+    } finally {
+        _navigationEvents = null
+        var changed = after && before.pos > 0 && after.pos > 0 && before.pos !== after.pos
+            && before.deck === after.deck && !events.some(function (ev) {
+                return ev.name === 'SlideShowBegin' || ev.name === 'SlideShowEnd'
+            })
+        var reported = false
+        events.forEach(function (ev) {
+            var toolbar = changed && ev.state.pos === after.pos
+            if (toolbar) reported = true
+            bridgeSend(bridgeStateMessage(ev.name, ev.state, toolbar))
+        })
+        // Previous 有时只上报旧页码，甚至没有回调。直接发送已确认的新位置。
+        if (changed && !reported) bridgeSend(bridgeStateMessage('SlideShowState', after, true))
+    }
+}
 function bridgeCmd(cmd) {
     var jump = /^GOTO ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9})$/.exec(cmd)
     var thumb = /^THUMB ([1-9][0-9]{0,9}) (.+)$/.exec(cmd)
@@ -330,9 +359,8 @@ function bridgeCmd(cmd) {
             if (!v || !bridgeSetPointerArrow(v)) throw new Error('WPS pointer is not writable')
         } else {
             if (!v) throw new Error('No slideshow')
-            if (cmd == 'NEXT') v.Next()
-            else if (cmd == 'PREV') v.Previous()
-            else v.Exit()
+            if (cmd !== 'EXIT') return bridgeNavigate(v, cmd)
+            v.Exit()
         }
         bridgeSend('COMMAND_OK ' + cmd)
         if (jump) bridgePushIfChanged()
@@ -650,7 +678,8 @@ function startBridge() {
                             if (window._sideraEventOwner !== api) return
                             var allowEnd = ev === 'SlideShowEnd'
                             var st = bridgeState(allowEnd)
-                            bridgeSend(bridgeStateMessage(ev, st))
+                            if (_navigationEvents) _navigationEvents.push({ name: ev, state: st })
+                            else bridgeSend(bridgeStateMessage(ev, st))
                             if (BRIDGE_CHANNEL !== 'none') {
                                 setTimeout(function () { bridgePushIfChanged(ev, false, allowEnd) }, 180)
                             }
