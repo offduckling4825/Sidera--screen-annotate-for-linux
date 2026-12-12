@@ -14,3 +14,5 @@
 | 选页 | [查看原图](https://github.com/user-attachments/assets/00dcb002-66d5-4af8-962d-00e2498fe1dc) | [页码拨轮](page-picker.png) |
 
 其他历史素材包括[展开的工具栏](sidebar-expanded.png)、[收起的工具栏](sidebar-collapsed.png)和[应用图标](sidera-icon.png)。独立图标由[图标导出脚本](../../../assets/source/README.md)维护。更新首页预览时请用新的版本目录，并保留这里的原图和附件链接。
+
+上一版 RC1 预览保留了[放映前](../readme/3.3-rc1/hd/before-show.png)、[课堂批注](../readme/3.3-rc1/hd/ladder.png)、[选页](../readme/3.3-rc1/hd/page-preview.png)和[画笔与橡皮面板局部](../readme/3.3-rc1/hd/tools.png)。

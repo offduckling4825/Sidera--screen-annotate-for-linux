@@ -22,9 +22,9 @@
 
 星罗是一款为 Linux 教室触摸屏开发的屏幕批注工具，也有 [Windows 版](windows/README.md)。打开课件、网页或 PDF，点屏幕左边或右边的画笔就能写。点回光标，可以继续操作下面的窗口。笔迹留在屏幕上，不会写进原文件。
 
-![例题放映到第 2 页，在题目下方画出梯子靠墙的示意图，列式求出高度为 4 米](docs/assets/readme/3.3-rc1/hd/ladder.png)
+![例题放映到第 2 页，在题目下方画出梯子靠墙的示意图，列式求出高度为 4 米](docs/assets/readme/3.3-rc1/toolbar/ladder.png)
 
-上图中，题干是课件原文，红色下划线、三角形和算式都是放映时加的批注。连上 WPS 演示后，翻到下一页就能接着讲新题，翻回来还能看到这道题的解法。[查看放映原图](docs/assets/readme/3.3-rc1/hd/ladder.png)
+上图中，题干是课件原文，红色下划线、三角形和算式都是放映时加的批注。连上 WPS 演示后，翻到下一页就能接着讲新题，翻回来还能看到这道题的解法。[查看放映原图](docs/assets/readme/3.3-rc1/toolbar/ladder.png)
 
 ## 安装与开始使用
 
@@ -101,9 +101,9 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 ### 换笔、擦除和撤销
 
-点一下画笔开始写，再点一次选颜色和粗细。橡皮也一样，再点一次就能调大小。站在哪边就用哪边的工具栏，面板会在手边展开。
+点一下画笔开始写，再点一次选颜色和粗细。橡皮也一样，再点一次就能调大小。左右两侧都能操作。要给题目腾出位置，按住工具栏顶端或底端的短横条，上下拖动即可。
 
-![左侧画笔面板选中红色 5 px，右侧橡皮面板选中 60 px，底部可清空当前页](docs/assets/readme/3.3-rc1/hd/tools.png)
+![左右工具栏的上下两端都有拖拽条。左图用 5 px 红笔圈出斜边长，右图用 60 px 橡皮擦去答案](docs/assets/readme/3.3-rc1/toolbar/tools.png)
 
 | 想做什么 | 操作 |
 | --- | --- |
@@ -122,7 +122,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 <details>
 <summary>查看放映前的工具栏和当前页码</summary>
 
-![放映前停在勾股定理第 1 页，左右两侧显示 1/3 和绿色的开始放映按钮](docs/assets/readme/3.3-rc1/hd/before-show.png)
+![放映前停在勾股定理第 1 页，左右两侧显示 1/3 和绿色的开始放映按钮](docs/assets/readme/3.3-rc1/toolbar/before-show.png)
 
 </details>
 
@@ -130,7 +130,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 讲到第 3 页，学生问「梯子原来搭了多高？」这时可以点侧栏的「3 / 3」，把拨轮拨到第 2 页，或直接输入页码。点一下缩略图，就能回看第 2 页算出的 4 米。
 
-![当前讲到第 3 页，右侧选页框正在预览第 2 页的梯子例题](docs/assets/readme/3.3-rc1/hd/page-preview.png)
+![当前讲到第 3 页，右侧选页框正在预览第 2 页的梯子例题](docs/assets/readme/3.3-rc1/toolbar/page-preview.png)
 
 只有 WPS 能提供完整页码并且支持跳页时，才能打开选页框。看不到缩略图时，可以直接点「跳转」。如果只看到 Esc，找不到课件页码，请看[联动状态说明](wps-addin/README.md#按钮与页码状态)。
 
@@ -155,7 +155,9 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 ### 调整工具栏与阅读方式
 
-工具栏挡住题目时，按住顶部或底部上下拖动，也可以点顶端箭头收起。需要把按钮调大时，从托盘打开「设置 → 外观」，调节「工具栏大小」。默认是 100%，可调范围为 50%–140%。
+按住工具栏时，两端的短横条会一起高亮，松手后工具栏就停在新位置。点顶部的箭头可以收起工具栏。
+
+需要把按钮调大时，从托盘打开「设置 → 外观」，调节「工具栏大小」。默认是 100%，可调范围为 50%–140%。
 
 <details>
 <summary>外观设置 · 主题、透明度与工具栏大小</summary>
@@ -177,7 +179,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 RC1 课堂使用建议**保持「页面预览缓存」关闭**。默认就能预览选中页。开启后会预取附近几页的缩略图，连续翻页再返回时，[部分旧页的笔迹可能丢失](docs/ISSUES.md#s05--页缓存静默丢失与容量差异)。
 
-*预览中的课件由 PowerPoint 导出。工具栏、笔迹和白板用星罗 3.3 RC1 的 Rust 绘制代码生成，WPS 联动状态为模拟。全屏图按 2240 × 1260 桌面、100% 工具栏大小绘制，原图为 4480 × 2520。画笔、橡皮和设置面板展示局部。[上一版课件示例](docs/assets/readme/3.3-rc1/lesson.png) · [历史截图](docs/assets/screenshots/README.md)*
+*预览中的课件由 PowerPoint 导出。工具栏、笔迹和白板用星罗 3.3 RC1 的 Rust 绘制代码生成，WPS 联动状态为模拟。全屏图按 2240 × 1260 桌面、100% 工具栏大小绘制，原图为 4480 × 2520。课件图中的工具栏不透明度为 80%。画笔和橡皮图展示两侧工具栏的全貌。[上一版课件示例](docs/assets/readme/3.3-rc1/lesson.png) · [历史截图](docs/assets/screenshots/README.md)*
 
 ## 桌面与安装包兼容性
 
