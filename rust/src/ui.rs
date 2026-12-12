@@ -1957,7 +1957,7 @@ fn draw_btn(app: &App, fonts: &Fonts, ctx: &mut Ctx, k: Btn, right: bool, r: R) 
     let saved = k == Btn::Screenshot && app.screenshot_feedback.visible();
     let (glyph, caption) = match k {
         Btn::Collapse => (if right { Glyph::CollapseRight } else { Glyph::CollapseLeft }, None),
-        Btn::Exit => (Glyph::BoardColor, Some("背景颜色")),
+        Btn::Exit => (Glyph::BoardColor, Some("背景色")),
         Btn::Cursor => (Glyph::Cursor, None), Btn::Pen => (Glyph::Pen, None), Btn::Eraser => (Glyph::Eraser, None),
         Btn::Prev => (Glyph::Up, None), Btn::Next => (Glyph::Down, None),
         Btn::Screenshot if saved => (Glyph::Check, Some("已保存")),
