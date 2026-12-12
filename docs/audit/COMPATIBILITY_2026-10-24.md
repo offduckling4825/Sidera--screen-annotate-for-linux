@@ -1,12 +1,12 @@
 # 兼容性修复与验收记录
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · 文中的回补包和穿透测试针对当时的 Xwayland 与 Mutter 组合。选择启动方式请看[桌面兼容性](../../README.md#桌面与安装包兼容性)，补丁适用范围见[版本说明](../../compat/xwayland-24.1.10/README.md)。
 
 日期：2026-10-24；分支：`custom`。本轮继续处理 [2026-10-11 VMware 启动问题](VMWARE_COMPATIBILITY_2026-10-11.md)，并结合学校电脑的诊断报告划定目标环境。
 
 后续已安装 `.3` 并加入可开关的 Sway 原生 Wayland 测试窗口，最新版本、哈希与验收见 [原生 Wayland 记录](NATIVE_WAYLAND_2026-10-24.md)。下文保留此前 `.2` XWayland 阶段的结果与用户验收，不作为当前安装版本清单。
 
-**当前结论：当前 VM 的 Xwayland 崩溃已修复；`.2` 已改用显示/输入分层方案，正式隔离回归确认穿透、笔迹保留及显示层持续可见，并已覆盖安装。用户在当前真实 VM 复测后明确确认鼠标/画笔切换不闪、穿透正常；物理触屏、WPS、其他发行版等完整兼容性尚未验收。**
+**当前结论：当时的 VM 的 Xwayland 崩溃已修复；`.2` 已改用显示/输入分层方案，正式隔离回归确认穿透、笔迹保留及显示层持续可见，并已覆盖安装。用户在当前真实 VM 复测后明确确认鼠标/画笔切换不闪、穿透正常；物理触屏、WPS、其他发行版等完整兼容性尚未验收。**
 
 ## 1. 实际环境
 
@@ -24,7 +24,7 @@
 
 学校报告来源为 `E:\sidera_check\logs\sidera-check-20261011-170435-1bW5id.txt`。报告中的 X11 Composite、RANDR、SHAPE、XInputExtension、XTEST 查询成功，但采集脚本未启动应用做功能测试。图形窗口和 WPS 能运行，只能说明存在图形环境，不能据此判断使用 Wayland 或提供 layer-shell。
 
-当前 VM 实际是 Ubuntu 26.04.1，不是用户最初描述的 Ubuntu 24.04。**Ubuntu 24.04 尚未实测。** 本轮没有构建或安装面向学校 ARM64/glibc 2.31 的新包；Ubuntu 26.04 的 amd64 制品不能用于该机。
+当时的 VM 实际是 Ubuntu 26.04.1，不是用户最初描述的 Ubuntu 24.04。**Ubuntu 24.04 尚未实测。** 本轮没有构建或安装面向学校 ARM64/glibc 2.31 的新包；Ubuntu 26.04 的 amd64 制品不能用于该机。
 
 最终 Sidera 包的安装状态为 `install ok installed`，安装后文件哈希与本轮制品一致：
 
@@ -67,7 +67,7 @@ X11 入口在创建窗口前检查**实际连接服务器**的 XWAYLAND 扩展�
 
 故障指令读取空对象的 `0x40` 偏移，与原日志的 `Segmentation fault at address 0x40` 一致。窗口映射的初始填充可以在对应 Wayland 窗口尚未建立时触发损伤报告；单纯等待选择区所有者或移除初始背景填充不能证明后续绘制安全，因此没有将这类时序规避当成系统修复。
 
-采用上游提交 [36f53145e415bbc959cdf2ed8bb0cb4f7c4c1f13](https://gitlab.freedesktop.org/xorg/xserver/-/commit/36f53145e415bbc959cdf2ed8bb0cb4f7c4c1f13)：在 `damage_report` 中检查空对象，并在建立 surface 失败时取消对应 damage 注册。源码改动为 12 行 diff；没有混装其他发行版图形库。
+采用 X.Org 提交 [36f53145e415bbc959cdf2ed8bb0cb4f7c4c1f13](https://gitlab.freedesktop.org/xorg/xserver/-/commit/36f53145e415bbc959cdf2ed8bb0cb4f7c4c1f13)：在 `damage_report` 中检查空对象，并在建立 surface 失败时取消对应 damage 注册。源码改动为 12 行 diff；没有混装其他发行版图形库。
 
 本地构建以 Ubuntu 同版 `24.1.10-1` 官方源包为基础，保留 Debian 构建规则与 hardening，追加该补丁及 vendor 标记。源包来自 `security.ubuntu.com/ubuntu/pool/main/x/xwayland/`；归档 SHA256 与 `.dsc` 一致。`.dsc` 的签名因缺少 Debian 上传者密钥未验证，不能把哈希核对表述为签名验证。
 
@@ -80,9 +80,9 @@ X11 入口在创建窗口前检查**实际连接服务器**的 XWAYLAND 扩展�
 | 修复 `/usr/bin/Xwayland` SHA256 | `295124beb1e08335463d961ae679fdd4f755a26bab53330a2b87e5b95796e9d4` |
 | 原官方回滚 DEB SHA256 | `f620802e59cb10a4d66e0ed2abf16ad425be1ab2b7a3deef1c2b367647c2c7a5` |
 
-本地包已在当前 VM 安装，并在重启图形会话后从正在运行的 X 服务器握手确认 vendor 与 release number，确认使用的不是升级前残留进程。**这是当前 VM 的本地回补包，不是 Ubuntu 官方更新，也不是通用兼容包。** 它是 amd64，并依赖 `libc6 >= 2.43`、`libgcrypt20 >= 1.12.0`，不能用于 Ubuntu 24.04 或 ARM64 麒麟。
+本地包已在当时的 VM 安装，并在重启图形会话后从正在运行的 X 服务器握手确认 vendor 与 release number，确认使用的不是升级前残留进程。**这是当时的 VM 的本地回补包，不是 Ubuntu 官方更新，也不是通用兼容包。** 它是 amd64，并依赖 `libc6 >= 2.43`、`libgcrypt20 >= 1.12.0`，不能用于 Ubuntu 24.04 或 ARM64 麒麟。
 
-补丁、源码来源校验及构建规则保存在 [compat/xwayland-24.1.10](../../compat/xwayland-24.1.10/README.md)。该目录不包含系统自动安装步骤或二进制；修复包与原官方回滚包留在宿主交付目录。构建期间两个上游 XTEST 包装测试因缺少 `XTEST_DIR` 跳过，不计作通过。
+补丁、源码来源校验及构建规则保存在 [compat/xwayland-24.1.10](../../compat/xwayland-24.1.10/README.md)。该目录不包含系统自动安装步骤或二进制；修复包与原官方回滚包留在宿主交付目录。构建期间两个 X.Org 的 XTEST 包装测试因缺少 `XTEST_DIR` 跳过，不计作通过。
 
 ## 4. 已完成验证
 
@@ -98,7 +98,7 @@ X11 入口在创建窗口前检查**实际连接服务器**的 XWAYLAND 扩展�
 | 最终 `.2` 笔迹保留 | 两轮分别有 776 / 1552 个非零笔迹像素，各轮切换前后逐值完全一致 |
 | 最终 `.2` 拖动与显示稳定性 | 侧栏下移 45 px 后选笔、切光标和穿透通过；显示窗口无 Map/Unmap/Destroy，合成器截图侧栏与红线持续显示 |
 | 早期 `.1` 阶段探针 | 无后续鼠标输入等待 1.2 秒后整层恢复，918 个非零笔迹像素逐值保留；另闲置 2.4 秒，0 次额外重映射。这不是 `.2` 的最终显示稳定性结果 |
-| 真实图形会话 | Xwayland 修复安装、重启并核对 vendor；`.1` 用户确认穿透恢复但报告切换闪烁。`.2` 覆盖安装并重开后，用户明确确认鼠标/画笔切换不闪、穿透正常 |
+| 真实图形会话 | Xwayland 修复安装、重启并核对 vendor；`.1` 用户确认穿透恢复但报告切换闪烁。`.2` 覆盖安装并重开后，现场反馈确认鼠标/画笔切换不闪、穿透正常 |
 
 Rust X11 触摸订阅修复先协商 XInput 2.2，再在覆盖层选择 TOUCH_BEGIN/UPDATE/END/OWNERSHIP，删除只能选在根窗口的 RAW_TOUCH 事件，并检查服务器返回状态。协议测试验证的是订阅行为，不是物理触屏、手掌橡皮或点击穿透。
 
@@ -106,7 +106,7 @@ Rust X11 触摸订阅修复先协商 XInput 2.2，再在覆盖层选择 TOUCH_BE
 
 最终包已通过正式命令 `python3 rust/tests/test_mutter_passthrough.py /absolute/path/to/sidera --check-stable-visual`，可用 `--output-dir` 指定一个新的日志目录。它要求 Linux、bubblewrap、dbus-run-session、支持 headless 的 GNOME Shell、Xwayland、Python GObject introspection、GTK4 introspection、libX11 与 libXcomposite；通过独立 PID/网络、家目录、显示与会话总线启动 headless GNOME，不连接当前桌面。它验证两轮 GTK4 实际收到 press/release，并在 `--check-stable-visual` 下检查笔迹逐值保留、侧栏拖动以及显示窗口没有重映射或销毁，不使用仅作用于 X11 的 XTest 注入。该手工集成测试不属于普通 CI。早期 `.1` 的闲置重映射计数来自独立探针，不与最终包结果混用。
 
-主要原始日志位于宿主 `C:\Users\shi01\AppData\Local\Temp\sidera-vmware-20261024`：`current.txt`、`damage-old.txt`、`damage-fixed.txt`、`guard.txt`、`gnome-fixed.txt`、`install.txt`、`desktop-test.txt`；最终 `.2` 安装记录为 `split-input-install.log`，早期 `.1` 安装及探针分别为 `input-refresh-install.log`、`shape-race-review-result-final-package.txt`。正式隔离脚本将 `result.json`、应用/接收端/合成器日志写入其打印的测试目录。本地 Xwayland 构建目录为 WSL `/var/tmp/sidera-xwayland-backport-20261024`；宿主交付目录为上述临时目录的 `xwayland-backport`。临时日志和安装包未纳入仓库，不包含在仓库材料的长期可用性保证中。
+主要原始日志位于宿主 `%TEMP%/sidera-vmware-20261024`：`current.txt`、`damage-old.txt`、`damage-fixed.txt`、`guard.txt`、`gnome-fixed.txt`、`install.txt`、`desktop-test.txt`；最终 `.2` 安装记录为 `split-input-install.log`，早期 `.1` 安装及探针分别为 `input-refresh-install.log`、`shape-race-review-result-final-package.txt`。正式隔离脚本将 `result.json`、应用/接收端/合成器日志写入其打印的测试目录。本地 Xwayland 构建目录为 WSL `/var/tmp/sidera-xwayland-backport-20261024`；宿主交付目录为上述临时目录的 `xwayland-backport`。临时日志和安装包未纳入仓库，不包含在仓库材料的长期可用性保证中。
 
 ## 5. 光标模式点击穿透：定位与修复
 
@@ -116,7 +116,7 @@ Rust X11 触摸订阅修复先协商 XInput 2.2，再在覆盖层选择 TOUCH_BE
 
 故障状态下，XShape 查询已反映光标模式预期的两侧输入区域；`XQueryPointer` 的按钮掩码为 0，未发现鼠标按钮持续按下。原生 Wayland GTK4 接收窗口在 `draw → cursor` 后收不到点击，但此时新执行的 Clutter actor pick 能命中该 GTK 窗口，说明当前几何命中结果与实际输入投递目标不一致。
 
-检查 Mutter 50.1 的 [Clutter stage 实现](https://raw.githubusercontent.com/GNOME/mutter/50.1/clutter/clutter/clutter-stage.c)可见，指针仍落在缓存的 `clear_area` 时，输入更新路径可以沿用旧目标；[surface 输入区域更新](https://raw.githubusercontent.com/GNOME/mutter/50.1/src/compositor/meta-surface-actor.c)仅替换 `input_region`，没有在该函数中触发设备目标缓存失效。结合下述对照，本机问题定位为输入区域变更后仍使用旧 actor 的缓存状态；这不是已得到上游确认的通用缺陷结论。
+检查 Mutter 50.1 的 [Clutter stage 实现](https://raw.githubusercontent.com/GNOME/mutter/50.1/clutter/clutter/clutter-stage.c)可见，指针仍落在缓存的 `clear_area` 时，输入更新路径可以沿用旧目标；[surface 输入区域更新](https://raw.githubusercontent.com/GNOME/mutter/50.1/src/compositor/meta-surface-actor.c)仅替换 `input_region`，没有在该函数中触发设备目标缓存失效。结合下述对照，本机问题定位为输入区域变更后仍使用旧 actor 的缓存状态；Mutter 项目尚未确认该现象具有普遍性。
 
 在独立 headless GNOME 中，使用 Clutter 虚拟鼠标经过合成器的真实输入投递路径，以原生 Wayland GTK4 窗口记录接收到的点击，完成以下对照：
 
@@ -143,12 +143,12 @@ Rust X11 触摸订阅修复先协商 XInput 2.2，再在覆盖层选择 TOUCH_BE
 
 最终 `3.0-Electro-testing+custom20261024.2` 制品已经通过第 4 节的 26 项单元、16 项启动、11 项 X11 协议回归，以及带 `--check-stable-visual` 的正式隔离测试。两轮原生 Wayland GTK4 完整点击均通过，776 / 1552 个非零笔迹像素各轮切换前后逐值一致，侧栏拖动 45 px 后仍能选笔、切光标并穿透；显示窗口没有 Map/Unmap/Destroy，合成器截图侧栏与红线持续显示。原无刷新对照在首轮穿透失败，证明测试能够暴露原故障。
 
-`.1` 的闪烁已针对性改为上述分层方案，`.2` 隔离显示持续性已验证且已覆盖安装。用户关闭旧实例后重开 `.2`，明确回复“不闪了，穿透也正常”，确认当前 VM 的鼠标/画笔切换和点击穿透已恢复。该反馈不扩大为完整课堂验收；白板/弹窗、滑块、物理触摸、其他目标应用和完整课件操作仍按剩余验收跟踪。
+`.1` 的闪烁已针对性改为上述分层方案，`.2` 隔离显示持续性已验证且已覆盖安装。用户关闭旧实例后重开 `.2`，明确回复“不闪了，穿透也正常”，确认当时的 VM 的鼠标/画笔切换和点击穿透已恢复。该反馈不扩大为完整课堂验收；白板/弹窗、滑块、物理触摸、其他目标应用和完整课件操作仍按剩余验收跟踪。
 
 ## 6. 尚未通过的验收与下一步
 
-1. **扩大已通过交互的验收范围。** 当前 VM 的鼠标/画笔切换不闪与穿透正常已获用户确认；继续覆盖更多原生 Wayland 与 XWayland 目标窗口、侧栏/弹窗边界、持续绘制和退出恢复，不将这两项交互的确认等同于完整授课验收。
-2. 在当前 VM 验收实际绘图、撤回、白板、截图/粘贴、置顶、全局热键、翻页及会话恢复；启动 3 秒或 8 秒没有覆盖这些功能。
+1. **扩大已通过交互的验收范围。** 当时的 VM 的鼠标/画笔切换不闪与穿透正常已获用户确认；继续覆盖更多原生 Wayland 与 XWayland 目标窗口、侧栏/弹窗边界、持续绘制和退出恢复，不将这两项交互的确认等同于完整授课验收。
+2. 在当时的 VM 验收实际绘图、撤回、白板、截图/粘贴、置顶、全局热键、翻页及会话恢复；启动 3 秒或 8 秒没有覆盖这些功能。
 3. 使用真实 WPS 演示验证加载项、页内动画、翻页、批注分页缓存和退出恢复；本轮未完成 WPS 联动测试。
 4. 建立真正的 Ubuntu 24.04 测试环境，重新确定 ABI、依赖及系统包修复策略；不直接安装本次 26.04 回补包。
 5. 为学校麒麟 ARM64/glibc 2.31 单独构建并验证目标包，优先走已确认的原生 X11；之后做真实触屏、手掌识别和课堂 WPS 验收。

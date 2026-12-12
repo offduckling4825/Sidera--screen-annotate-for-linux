@@ -1,12 +1,12 @@
 # GNOME 原生扩展与 Wayland 功能补齐
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · 这里记录 GNOME 桥首次部署和扩展加载问题。安装前请查看[当前扩展说明](../../compat/gnome-extension/README.md)和[测试范围](../TEST_ENVIRONMENT.md#环境与支持边界)，勿沿用旧扩展文件。
 
-日期：2026-10-24。分支 `custom`，基于已有未提交兼容性/WPS 修改继续；本轮未提交、未推送。用户明确选择增加 GNOME 原生扩展，并要求由其自行进行桌面测试。
+日期：2026-10-24。分支 `custom`，基于已有未提交兼容性/WPS 修改继续；记录时尚未提交。本阶段新增 GNOME 原生扩展，桌面交互另行验证。
 
 后续只读诊断：用户注销重登后，扩展已发现但为 `ERROR`，错误是 GNOME 50 已移除 `Meta.is_wayland_compositor()`。扩展版本 2 已加入兼容判断；后续 `.6` 改动与部署状态见 [记录](TOUCH_UI_2026-10-24.md)。下面的“扩展尚未发现”描述 `.5` 初次安装时状态，不代表本次重登后的结果。
 
-后续确认：用户安装 `.6` 后再次注销登录，扩展版本 2 状态为 `ACTIVE`，本地桥 socket 已建立。但用户实际启动标准入口失败；扩展创建覆盖层时异常，未发送初始化回应。版本 3 修正 GNOME 50 已移除的覆盖层参数，并补充错误回传；见 [最新启动修复记录](GNOME_STARTUP_2026-10-24.md)。扩展加载成功不能作为 Sidera 原生启动成功的证明。
+后续确认：用户安装 `.6` 后再次注销登录，扩展版本 2 状态为 `ACTIVE`，本地桥 socket 已建立。但用户实际启动标准入口失败；扩展创建覆盖层时异常，未发送初始化回应。版本 3 修正 GNOME 50 已移除的覆盖层参数，并补充错误回传；见 [后续启动修复记录](GNOME_STARTUP_2026-10-24.md)。扩展加载成功不能作为 Sidera 原生启动成功的证明。
 
 ## 已安装的制品
 
@@ -18,9 +18,9 @@ VMware Ubuntu 26.04.1 amd64 / GNOME 50.1 Wayland 已覆盖安装 `3.0-Electro-te
 | `/usr/bin/sidera` | `e700331ddb91ad74c12382e07320403f187222bba72ccd0ccb8482120fb67ffa` |
 | 用户扩展 `extension.js` | `06e8bc711973eb2ba4a622a4992d288a483eb8580a7ed99e28875aa068c01417` |
 
-本地构建的最大 GLIBC 符号为 `GLIBC_2.43`，control 相应声明 `libc6 >= 2.43`；直接动态依赖为 libgcc_s、libm、libc。**此 amd64 包仅用于当前 VM，不是 Ubuntu 24.04 或麒麟 ARM64 的通用包。** 仓库发布脚本仍须通过最低 ABI 发布门禁，不用本次制品冒充旧系统构建。
+本地构建的最大 GLIBC 符号为 `GLIBC_2.43`，control 相应声明 `libc6 >= 2.43`；直接动态依赖为 libgcc_s、libm、libc。**此 amd64 包仅用于当时的 VM，不是 Ubuntu 24.04 或麒麟 ARM64 的通用包。** 仓库发布脚本仍须通过最低 ABI 发布门禁，不用本次制品冒充旧系统构建。
 
-安装器已将扩展复制到 `/home/shi01/.local/share/gnome-shell/extensions/sidera-native@sidera.local` 并加入 enabled-extensions，保留已有桌面扩展。当前 Shell 查询仍提示新扩展不存在，首次发现需注销、重新登录；这不等于扩展已经运行通过。已向用户说明并请求其保存内容后自行重新登录。安装没有停止现有 Sidera、WPS 或桌面。
+安装器已将扩展复制到 `~/.local/share/gnome-shell/extensions/sidera-native@sidera.local` 并加入 enabled-extensions，保留已有桌面扩展。当前 Shell 查询仍提示新扩展不存在，首次发现需注销、重新登录；这不等于扩展已经运行通过。已向用户说明并请求其保存内容后自行重新登录。安装没有停止现有 Sidera、WPS 或桌面。
 
 回退文件：`/var/backups/sidera-compat-20261024/sidera_3.0-Electro-testing+custom20261024.4_amd64.deb` 和 `sidera-before-native5`。原 Xwayland 修复包保持不变。GNOME 原生与兼容模式入口均已安装，独立 Sway 测试环境也更新了缩放说明和 `Ctrl+Shift+D` 绑定。
 

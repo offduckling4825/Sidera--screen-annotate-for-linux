@@ -1,18 +1,21 @@
 # 作者、来源与致谢
 
-## 上游 Sidera
+[Sidera · 星罗](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux) 是面向课堂的开源屏幕批注工具。项目版权声明为 **Copyright (C) 2026 Carl_Jin**。
 
-- 原项目：[offduckling4825/Sidera--screen-annotate-for-linux](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)。
-- 原始版权：**Copyright (C) 2026 Carl_Jin**。
-- 原应用启动页署名：**developed by jinyicheng**。
-- 原有软件名称、标志与许可证继续保留；本分支图标调整的是配色。
+## 项目署名
 
-## 本分支
+| 公开署名 | 项目角色 |
+| --- | --- |
+| **Carl_Jin** | 项目作者 |
+| **Gary_6Stones** | 功能与兼容性开发 |
+| **ofkuyu** | 教程与体验顾问 |
 
-**shizhelei · Gary_6Stones**（[shi-zhe-lei](https://github.com/shi-zhe-lei)）在上游基础上进行定制与改进，主要涉及课堂界面、工具栏与白板交互、WPS 联动、GNOME / Wayland 兼容性，以及部署文档。
+署名与 Rust 版[关于页](rust/src/settings_panel.rs)及[启动页](rust/src/splash_paint.rs)一致。具体贡献见 Git 历史。本说明保留各自的版权和授权。
 
-这是二次开发分支，**不是从零原创，也不是上游官方发行版**。原作者为主要署名，本分支署名作为补充展示在设置与启动页。
+## 发行与素材来源
 
-具体贡献以 Git 历史为准；本说明不重新分配任何作者的版权。所有代码与素材依照其适用许可证使用，见 [LICENSE](LICENSE) 与 [许可证说明](LICENSES.md)。
+- [Sidera 发行页](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)提供首页链接的安装包。[历史定制包](docs/releases/README.md)由各发布记录所列的仓库提供，下载时请核对来源和标签。
+- [图标源文件](assets/source/README.md)说明如何导出各平台图标。[首页预览](README.md#界面预览)使用应用的绘制代码、示例课件和模拟的联动状态。
+- 代码、字体与第三方素材的许可分别见 [LICENSE](LICENSE) 和[许可证说明](LICENSES.md)。
 
-感谢上游 Sidera、Rust 生态、GNOME / Wayland / X.Org 及提供反馈的使用者。
+感谢参与课堂试用、报告兼容性问题和提供改进建议的教师与开发者，也感谢 Rust、GNOME、Wayland 和 X.Org 社区。

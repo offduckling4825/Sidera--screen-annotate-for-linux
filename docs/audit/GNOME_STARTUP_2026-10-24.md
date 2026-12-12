@@ -1,12 +1,12 @@
 # GNOME 标准入口启动与界面修正
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · 这里记录 GNOME 50 启动失败的修复过程。今天部署请按[GNOME 扩展说明](../../compat/gnome-extension/README.md)操作，文中的备份目录只对应当时的测试机。
 
-日期：2026-10-24。分支 `custom`。用户报告 `.6` 标准入口无法启动、仅兼容模式能用，且不接受上一版界面样式。沿用用户自行进行操作测试的要求，没有启动 Sidera / WPS、注入输入或运行测试用例。
+日期：2026-10-24。分支 `custom`。用户报告 `.6` 标准入口无法启动、仅兼容模式能用，并反馈了界面样式问题。当时没有启动 Sidera / WPS、注入输入或运行测试用例。
 
 ## 诊断依据
 
-- 当前 VMware 为 Ubuntu 26.04.1 amd64、GNOME 50.1 Wayland。扩展版本 2 状态 `ACTIVE`，本地 socket 存在；这仅证明扩展加载。
+- 当时的 VMware 为 Ubuntu 26.04.1 amd64、GNOME 50.1 Wayland。扩展版本 2 状态 `ACTIVE`，本地 socket 存在；这仅证明扩展加载。
 - 用户启动标准入口和 GNOME 原生入口时，当前 Shell PID 7046 的日志记录 `refreshMonitors` 未处理的异步异常。4 秒后应用提示 `Resource temporarily unavailable (os error 11)`，与 Rust 等待初始化回应的读取超时一致。
 - 从 VM 的 `/usr/lib/gnome-shell/libshell-18.so` 读取实际安装的 `layout.js` 与 `params.js`：GNOME 50 的允许参数只有 `trackFullscreen`、`affectsStruts`，`Params.parse` 拒绝多余参数。原扩展仍向 `addTopChrome` 传入 `affectsInputRegion`，因此创建覆盖层会抛错。该方法先挂载 actor 再校验，原实现还可能留下部分创建的 actor。
 - 同一版本的 `extensionSystem.js` 明确扩展模块只能 import 一次。覆盖磁盘文件无法更新当前 Shell 的模块，需要用户保存内容后注销、重新登录。
@@ -46,4 +46,4 @@ VM 已覆盖安装 `3.0-Electro-testing+custom20261024.7`，dpkg 为 `install ok
 
 构建记录：WSL `/var/tmp/sidera-install-d8d04c7-68421ff3/native-startup7-build.log` 和 `native-startup7-package.log`。VM 安装记录：`/var/tmp/sidera-native7-install.log`、`sidera-native7-user-install.log`；用户重登后的只读确认记录：`/var/tmp/sidera-native7-relogin.log`。
 
-回退文件：`/var/backups/sidera-compat-20261024/` 中的 `.6` DEB 和 `sidera-before-native7`；旧用户扩展备份为 `/home/shi01/.local/share/sidera/extension-backups/20261024-153620-26d5d2ea`。本轮没有提交或 push。
+回退文件：`/var/backups/sidera-compat-20261024/` 中的 `.6` DEB 和 `sidera-before-native7`；旧用户扩展备份为 `~/.local/share/sidera/extension-backups/20261024-153620-26d5d2ea`。本轮没有提交或 push。

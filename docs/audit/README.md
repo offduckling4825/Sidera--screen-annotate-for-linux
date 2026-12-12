@@ -1,33 +1,27 @@
-# 审查与历史记录
+# 历史审查与验证记录
 
-当前代码状态以 [问题清单](../ISSUES.md)、[项目分析](../PROJECT_ANALYSIS.md)、[重构计划](../REFACTOR_PLAN.md) 和 [测试环境](../TEST_ENVIRONMENT.md) 为准。
+[当前问题](../ISSUES.md) · [测试环境与验收矩阵](../TEST_ENVIRONMENT.md) · [发行记录](../releases/README.md) · [教室部署](../../README.classroom.md)
 
-## 最新复查
+这里保留 2026 年 10 月的诊断、安装哈希和人工反馈。文中的“当前”“尚未提交”仅描述记录当日的状态。历史路径中的 `<预览目录>`、`%TEMP%` 和 `~` 表示测试机上的本地目录。临时日志和回退路径可能已失效，请勿把旧的安装命令直接用于今天的教室电脑。
 
-[2026-10-24 旧问题与全 Markdown 复查](REVIEW_2026-10-24.md)：重新核对 S01–S28，修复确认的代码缺陷，执行获准的隔离检查。没有操作当前 VMware 桌面、真实 WPS 或用户配置。
+> **白板内容的保留规则已变更。** 使用 Rust 版时，白板打开期间切换课件页不会擦掉板书。主动切回课件会清空本次白板。请先截图保存，详见[现行说明](../../README.md#切到白板展开推导)。
 
-## 历次实施记录
+## 按问题查记录
 
-这些文件保存当时版本、安装哈希、日志位置与当时授权范围。“未提交”“仅编译”“当前已安装”等句子只描述对应阶段，不代表仓库现状；测试允许范围及剩余任务以最新复查为准。临时文件路径是证据位置，不保证永久存在。
-
-| 记录 | 主要版本/主题 |
-| --- | --- |
-| [VMware 初查](VMWARE_COMPATIBILITY_2026-10-11.md) | 最初安装/启动判断、Wayland 缺协议与显示服务器崩溃 |
-| [兼容修复](COMPATIBILITY_2026-10-24.md) | custom.1–.2；Xwayland 回补、分层穿透与用户确认 |
-| [原生 Wayland](NATIVE_WAYLAND_2026-10-24.md) | custom.3；Sway 基础验证及可切换测试桌面 |
-| [WPS 联动](WPS_INTEGRATION_2026-10-24.md) | custom.4；免授权翻页与用户确认 |
-| [GNOME 原生](GNOME_NATIVE_2026-10-24.md) | custom.5；扩展与初次加载问题 |
-| [触摸 UI](TOUCH_UI_2026-10-24.md) | custom.6；后被替代的外观及放映逻辑 |
-| [标准启动](GNOME_STARTUP_2026-10-24.md) | custom.7；GNOME 50 参数修正 |
-| [当前页开始](WPS_CURRENT_SLIDE_2026-10-24.md) | custom.8 |
-| [拖动释放](DRAG_RELEASE_2026-10-24.md) | custom.9；后续抓取见课堂记录 .28 |
-| [白板保留](WHITEBOARD_RETENTION_2026-10-24.md) | custom.10 / .12 |
-| [课堂界面迭代](CLASSROOM_UI_2026-10-24.md) | custom.11–.30；完整历史，后文覆盖旧规则 |
+| 记录 | 当时核对的范围 | 后续查阅 |
+| --- | --- | --- |
+| [VMware 初查](VMWARE_COMPATIBILITY_2026-10-11.md) | 10 月 11 日启动失败与图形协议缺失 | [桌面选择](../../README.md#桌面与安装包兼容性) |
+| [兼容修复](COMPATIBILITY_2026-10-24.md) | `custom.1–.2` 的 Xwayland 回补、穿透与人工确认 | [补丁适用范围](../../compat/xwayland-24.1.10/README.md) |
+| [原生 Wayland](NATIVE_WAYLAND_2026-10-24.md) | `custom.3` 在 Sway 中的基础验证 | [独立测试桌面](../../compat/wayland-lab/README.md) |
+| [GNOME 扩展](GNOME_NATIVE_2026-10-24.md)与[启动修正](GNOME_STARTUP_2026-10-24.md) | `custom.5` 的加载问题、`custom.7` 的 GNOME 50 参数调整 | [原生扩展说明](../../compat/gnome-extension/README.md) |
+| [WPS 联动](WPS_INTEGRATION_2026-10-24.md)与[当页开始](WPS_CURRENT_SLIDE_2026-10-24.md) | `custom.4` 翻页、`custom.8` 从当前页放映 | [WPS 加载项](../../wps-addin/README.md) |
+| [触摸界面](TOUCH_UI_2026-10-24.md)与[拖动释放](DRAG_RELEASE_2026-10-24.md) | `custom.6` 界面取舍、`custom.9` 鼠标释放及后续抓取 | [课堂操作](../../README.classroom.md) |
+| [白板保留](WHITEBOARD_RETENTION_2026-10-24.md) | `custom.10` 和 `custom.12` 的旧版行为 | [白板验收](../TEST_ENVIRONMENT.md#人工验收矩阵) |
+| [课堂界面迭代](CLASSROOM_UI_2026-10-24.md) | `custom.11–.30` 的工具栏、页码、设置与启动页 | [当前界面](../../README.md#界面预览) |
+| [问题与文档复查](REVIEW_2026-10-24.md) | 10 月 24 日核对的 S01–S28、当时的测试结果与遗留工作 | [现行问题清单](../ISSUES.md)和[重构计划](../REFACTOR_PLAN.md) |
 
 ## 初评诊断材料
 
-2026-09-30 基线为 `0642103`。当时发现 JS 重复监听、上报失败不重试、错误在线提示，以及 C++ 缺 manifest 仍返回成功、旧接口套件误通过、登记覆盖等问题；这些已经转入当前回归和问题清单，不再把旧观察当作当前行为。
+2026-09-30 的 `0642103` 基线曾出现 JS 重复监听、上报失败不重试、错误在线提示、缺失 manifest 时误报成功及登记覆盖等问题。查修复进度时，请结合[项目结构](../PROJECT_ANALYSIS.md)和[现行回归检查](../TEST_ENVIRONMENT.md#可重复执行的代码检查)。
 
-`check_addin.cjs`、`check_cpp_bridge.py` 与 `bridge_probe.cpp` 保留为初评材料。它们是诊断探针，退出 0 只代表运行结束，不是发布门禁；旧桥 API/测试接口可能已变化，不作为当前版本的推荐测试命令。
-
-当前使用 `wps-addin/tests/`、`cpp/tests/`、`rust/tests/` 和 `tools/test_rust.py` 的正式检查。旧的 5/5 mock/接口结果、20 页缓存限制、两个独立 C++ 桥及“custom 不触发 CI”等描述均已过时，详见最新复查。
+目录中的 [check_addin.cjs](check_addin.cjs)、[check_cpp_bridge.py](check_cpp_bridge.py) 与 [bridge_probe.cpp](bridge_probe.cpp) 是当时的诊断探针。旧接口可能已变动，退出码 0 只说明探针执行结束。评估发布质量请使用对应提交的正式测试报告。

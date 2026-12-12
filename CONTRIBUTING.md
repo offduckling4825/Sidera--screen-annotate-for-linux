@@ -1,74 +1,83 @@
-# 贡献指南
+# 参与 Sidera
 
-感谢你帮助 Sidera 改善 Linux 课堂批注体验。本仓库是[上游 Sidera](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux) 的定制分支；原作者与本分支的归属见 [NOTICE.md](NOTICE.md)。
+欢迎分享课堂使用经验，提交问题、文档、翻译和代码改进。项目的 Linux 主程序使用 Rust，Windows 版复用核心逻辑，旧 C++ 实现独立维护。改动前可以先读[代码结构](docs/PROJECT_ANALYSIS.md)和[已知问题](docs/ISSUES.md)。
 
 ## 在哪里贡献
 
-- 当前定制开发以 `custom` 为基线，Pull Request 请面向 `custom`。
-- `rust/` 是本分支当前主要维护的实现；不要把 Rust 新行为直接描述为 C++ 版也已实现。
-- 普通错误、兼容性和体验建议请提交 [Issue](https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux/issues)。
-- 涉及漏洞、权限越界或敏感数据的问题，按 [SECURITY.md](SECURITY.md) 私密报告。
+- 使用 [Sidera Issues](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 反馈故障或建议。涉及权限、漏洞或敏感数据时，请按[安全政策](SECURITY.md)私密报告。
+- 从 `main` 创建范围明确的短分支，向 [Sidera 项目](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)的 `main` 提交 PR。分支命名与合并方式见[协作约定](AGENTS.md)。
+- 改动平台相关代码时，注明影响哪些实现。共享核心通过测试后，仍需区分 X11、Wayland、Windows 与旧 C++ 版的实际表现。
 
 ## 有用的问题反馈
 
-说明实际行为、期望行为和最短重现步骤，并附上：
+提交时可选用[故障报告模板](.github/ISSUE_TEMPLATE/bug_report.md)或[功能建议模板](.github/ISSUE_TEMPLATE/feature_request.md)。请描述期望结果、实际结果和最短复现步骤。回归问题尽量附最后一个可用版本。
 
-1. Sidera 包版本 / 提交号，以及标准、GNOME 原生或兼容入口。
-2. 发行版、处理器架构、X11 / Wayland 会话、桌面及版本。
-3. 鼠标或触摸、缩放比例、多屏情况；涉及 WPS 时再提供 WPS 版本与联动状态。
-4. 已脱敏的截图和相关日志。不要上传学生资料、完整课件、密码、访问令牌或个人路径。
+1. 在「设置 → 关于」记录版本。注明下载的安装包、架构、启动入口，或自行构建时使用的提交号。
+2. 记录操作系统、实际后端、桌面版本、显示缩放、多屏与输入设备。Linux 还请注明 X11 或 Wayland 会话。若画面异常，补充显卡驱动、渲染后端和「设置 → 常规 → 渲染兼容模式」的状态。切换这个开关后需重启星罗再复测。
+3. WPS 相关问题请附演示版本、联动状态、是否放映和窗口数量。翻页问题请附页面顺序、「设置 → 常规 → 页面预览缓存」开关状态和前后缓存页数。
+4. 只提交脱敏后的必要片段。请移除课件、学生信息、令牌、个人路径和无关窗口。日志位置见[教室部署指南](README.classroom.md#排查与反馈)。
 
-`dpkg-query -W sidera`、`dpkg --print-architecture`、`getconf GNU_LIBC_VERSION` 可以帮助区分包版本、架构和系统库。桌面入口或设置中的系统诊断也有参考价值。
+Debian 系统可用 `dpkg-query -W sidera` 核对安装版本，`dpkg --print-architecture` 核对系统架构，`getconf GNU_LIBC_VERSION` 查看系统库。
 
 ## 开发与构建
 
-在 Linux 上使用 Git、Rust / Cargo 和 C 编译工具。`rust-toolchain.toml` 固定 Rust 1.93.1；它是当前构建版本，不是已验证的最低 Rust 版本。
+在 Linux 上准备 Git、Rustup、C 编译工具和各测试所需的依赖。[工具链文件](rust/rust-toolchain.toml)指定 Rust 1.93.1。以下命令从项目仓库获取源码，命令结束后仍在仓库根目录。
 
 ```sh
-git clone --branch custom https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux.git
-cd Sidera--screen-annotate-for-linux/rust
-cargo build --release --locked
-cargo check --tests --examples --locked
+git clone https://github.com/offduckling4825/Sidera--screen-annotate-for-linux.git
+cd Sidera--screen-annotate-for-linux
+(cd rust && cargo build --release --locked)
+(cd rust && cargo test --locked)
 ```
 
-第二条 Cargo 命令只检查包括测试和预览在内的代码能否编译，**不会执行测试**。启动应用或测试输入前，使用独立环境并保存工作；项目协作中用户指定的验证范围优先。
+程序输出到 `rust/target/release/sidera`。Windows 请使用[独立构建流程](windows/README.md)。准备提交改动时，从最新 `main` 创建短分支，例如 `git switch -c docs/classroom-guide`。通过个人复刻仓库贡献的开发者，请将分支推到自己的仓库再提交 PR。
 
 ### 按改动选择验证
 
-| 范围 | 可用检查 | 说明 |
-| --- | --- | --- |
-| Rust 源码 | `cargo check --tests --examples --locked` | 编译检查，不证明行为正确 |
-| Rust 行为 | `python3 tools/test_rust.py` | 仓库根运行，隔离 HOME/网络/运行目录；另用 --x11 / --wayland 执行协议检查 |
-| C++ 行为 | `python3 cpp/tests/test_bridge_api.py`、`python3 cpp/tests/test_core_state.py` | 真实桥及私有 Sway；不连接现有应用 |
-| WPS JavaScript | `node --check wps-addin/js/bridge.js` | 在仓库根执行，仅语法检查 |
-| GNOME JavaScript | `node --input-type=module --check < compat/gnome-extension/extension.js` | 在仓库根执行；不验证 Shell API |
-| 静态界面 | `cargo run --locked --example render_ui -- /tmp/sidera-preview /path/to/CJK-font.ttc` | 在 rust/ 执行；调用绘制函数，不运行桌面后端 |
-| 行为回归与桌面验收 | [测试环境](docs/TEST_ENVIRONMENT.md) | 使用文档中的隔离条件；在获得对应环境操作授权后执行 |
+下表命令从仓库根目录执行。隔离环境要求、工具依赖和实机验收步骤见[测试与验收指南](docs/TEST_ENVIRONMENT.md)。
 
-提交时写清哪些检查已执行、哪些仅编译、哪些还需要手工验收。不要把“源码里有测试”写成“测试通过”。
+| 变更 | 建议检查 |
+| --- | --- |
+| Markdown、链接、截图 | `python3 tools/check_markdown.py`，另看[文档维护](#文档维护) |
+| Rust 编译 | `(cd rust && cargo check --tests --examples --locked)`，这一步仅编译 |
+| Rust 隔离回归 | `python3 tools/test_rust.py`。分别追加 `--x11`、`--wayland` 检查图形协议 |
+| 桌面界面 | `(cd rust && cargo run --locked --example render_ui -- /tmp/sidera-preview)`，另见[主题预览](docs/assets/preview/README.md) |
+| WPS 加载项 | `python3 wps-addin/tests/test_install.py` 和 `node --test wps-addin/tests/bridge.test.cjs wps-addin/tests/state-sync.test.cjs` |
+| GNOME 扩展 | `node --test compat/gnome-extension/tests/*.test.mjs`，再核对目标 Shell 版本 |
+| C++ 旧版 | `make -C cpp test` 和 `python3 cpp/tests/test_core_state.py` |
+| DEB 打包 | `python3 rust/tests/test_build_deb.py`，再核对实际产物 |
 
 ### 打包与系统兼容性
 
-`rust/build_deb.sh amd64` 或 `arm64` 会先检查 ELF 架构，并按 `target/container-<arch>/<triple>/release/sidera` → `target/container-<arch>/release/sidera` → `target/release/sidera` 的顺序选择二进制。交叉编译产物位于 triple 子目录（如 `container-aarch64/aarch64-unknown-linux-gnu/release/`），漏掉这一层会误取早期构建残留的旧文件。打包前核对实际被选中的文件，避免取到旧二进制。
+- 在 `rust/` 运行 [build_amd64.sh](rust/build_amd64.sh) 或 [build_aarch64.sh](rust/build_aarch64.sh) 构建 DEB、RPM 和 Arch 包。需另备 sysroot、bubblewrap 和打包工具，详见[构建输入](docs/TEST_ENVIRONMENT.md#打包与构建输入)。
+- [Rust DEB 脚本](rust/build_deb.sh)优先选择 `target/container-<架构>/<目标三元组>/release/sidera`，其次检查不带三元组的容器目录，最后才使用 `target/release/sidera`。检查旧目录，防止打入同架构的旧文件。
+- Rust 和 C++ 的 DEB 脚本都调用[依赖检查](tools/deb_dependencies.py)。如打包日志提示使用固定依赖，需另行确认实际 ELF 架构、动态依赖及最高 GLIBC 符号版本。请勿通过调低依赖声明绕过兼容性问题。
+- 交叉编译与原生构建所需材料不同。补建已发布版本前先核对[ARM64 发布说明](docs/releases/ARM64.md)。
 
-当前三个打包入口由 `tools/deb_dependencies.py` 校验 ELF，并用 dpkg-shlibdeps 生成实际依赖。二进制本身无效（架构不符、没有动态依赖）时停止并保留已有包；主机缺少 dpkg 库清单（Arch/Fedora 等）时退回固定依赖并打印警告，该依赖未经实际二进制校验，正式发布仍应在目标架构的 Debian/Ubuntu 上重新打包。通过 `SIDERA_VERSION` 指定包版本；不能手工降低 libc 声明来伪装兼容。已发布 custom.29 的历史元数据与重建流程见[发布说明](docs/releases/2026-10-24-custom29.md)。
+## 文档维护
 
-容器脚本需要仓库外准备的 `amd64-sysroot/` 或 `aarch64-sysroot/`、匹配 Rust 工具链、bubblewrap；ARM64 还需要对应的 QEMU / binfmt 配置。这些材料不包含在 Git 仓库。更低系统库构建和 ARM64 均需独立验证后才能发布。
+[文档目录](docs/README.md)按使用场景组织入口。更新时尽量让变化频繁的信息只在一处维护。
 
-为已有 Release 补充 ARM64 时，也可使用[原生 ARM64 发布构建流程](docs/releases/ARM64.md)：应用源码固定到原 tag，在独立 ARM64 构建机编译和检查，不需要本地交叉编译环境。
+| 如果改了 | 请同步核对 |
+| --- | --- |
+| 安装包或版本 | [首页安装表](README.md#安装与开始使用)、[更新记录](CHANGELOG.md)、[发布记录](docs/releases/README.md)和打包脚本。按对应标签核对文件名、架构、校验值与依赖。 |
+| 界面、按钮或设置默认值 | [课堂指南](README.classroom.md)、[设置说明](docs/SETTINGS_DESIGN.md)与截图。新图按版本放入 `docs/assets/readme/`，保留[历史图库](docs/assets/screenshots/README.md)和原链接。 |
+| 平台能力、协议或已知问题 | 更新相关组件 README、复现步骤和[测试范围](docs/TEST_ENVIRONMENT.md)。历史报告保留当时结论，用范围说明或链接指向后续进展。 |
+| 标题、路径或目录 | 更新所有入站链接与[文档目录](docs/README.md)，检查 Markdown 的标题锚点和相对路径。 |
+
+`python3 tools/check_markdown.py` 检查本地链接、图片和标题锚点。外部链接、包内容与实际界面需要分别核对。静态样张请注明模拟状态，避免将渲染检查写成实机验收。
 
 ## 提交约定
 
-- 一个改动围绕一个明确问题，解释用户可见变化以及原因。
-- 保持课堂界面的布局与触摸习惯；涉及视觉时附静态预览，并说明是否经过真实桌面验证。
-- 保留上游署名与许可证，新增内容遵循本项目授权；第三方代码注明来源及许可。
-- 不提交编译产物、系统 rootfs、个人配置、未经脱敏的日志或密钥。
-- 修改协议、设置格式、GNOME 扩展或 WPS 加载项时，说明旧版本如何升级与恢复。
+按[协作约定](AGENTS.md)使用 Conventional Commits。标题概括改动，空一行后用中文正文说明改动和原因。每个提交只解决一件事，保留作者署名与适用许可。请勿提交构建产物、系统镜像、个人配置、原始日志或密钥。
 
-PR 描述建议包含“问题与变化”“验证”“限制 / 升级步骤”三部分。请尊重参与者，以具体复现、截图或代码说明分歧。
+参照 [PR 模板](.github/pull_request_template.md)用 Markdown 分节写明动机、行为变化、验证结果与平台影响。列出实际运行的命令、测试环境和结果，注明尚未验证的场景。界面改动附渲染图或核对说明。修改设置格式、加载项或扩展时，补充升级与恢复方法。[常规 CI](.github/workflows/ci.yml)在推送到 `main` 和向 `main` 提交 PR 时触发。通过检查后再合并。
 
 ## 发布核对
 
-发布者应确认分支及提交、包内主程序来源、架构与系统库要求、扩展和加载项版本、源代码入口、许可证与 SHA256。验证未完成时发布为 **pre-release**，明确范围，不写成稳定版。CI 已配置 `custom` / `main` 的 push 和 PR；实际执行结果仍应逐次核对，本地检查不代表远程 CI 已通过。
+[双架构工作流](.github/workflows/release.yml)监听 `v3.3-Electro*` 标签，也可手动指定已有标签。[ARM64 补包工作流](.github/workflows/release-arm64.yml)由维护者手动触发。工作流构建的 DEB 和报告需单独核对后发布。
 
-新版本使用[双架构发布工作流](.github/workflows/release.yml)：推送 custom 版本标签或手动指定标签后，分别在原生 amd64 / ARM64 Ubuntu 22.04 上构建并运行隔离检查。工作流仅生成 artifact；核对两种架构的同源提交、测试结果及下载哈希后，再发布安装包、源码依赖归档与完整校验清单。不要只更新文件名或移动已发布标签。
+> [!WARNING]
+> 当前[元数据脚本](tools/release_metadata.py)仍会拒绝 3.3 标签。两个工作流在宿主设置的 `SIDERA_VERSION` 没有显式传入打包容器，重建旧标签时尤其要核对包内版本。重新构建前请核对[问题 S27](docs/ISSUES.md#s27--ci文档与元数据)及[复核步骤](docs/releases/ARM64.md)。
+
+发布前比对标签、源码提交、实际包内程序、包版本、架构、系统库要求、扩展和加载项。逐项核对源码入口、适用许可、测试报告及下载文件的 SHA-256。候选版应明确标出适用范围和待验证平台，保留已发布标签的原有指向。

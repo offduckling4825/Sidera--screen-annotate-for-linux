@@ -1,34 +1,58 @@
 # 为已有 Release 补充 ARM64 安装包
 
-[`Build ARM64 release asset`](../../.github/workflows/release-arm64.yml) 是手动构建入口，使用 GitHub 原生 ARM64 构建机和 Rust 1.93.1。可选择 `ubuntu-22.04-arm`（默认）或 `ubuntu-24.04-arm`，实际依赖随构建系统确定。支持的 runner 标签见 [GitHub 官方文档](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。无需在 Windows、VMware 或学校电脑上安装交叉编译工具。
+[发行记录](README.md) · [安装与开始使用](../../README.md#安装与开始使用) · [构建输入](../TEST_ENVIRONMENT.md#打包与构建输入)
+
+**只想安装星罗？** Sidera 3.3 正式版 已提供 ARM64 的 DEB、RPM 和 Arch 包。请先从[下载表](../../README.md#安装与开始使用)选择适合系统的文件。下文供需要复核或补建 Linux ARM64 DEB 的维护者使用。
+
+## 两条工作流的区别
+
+| 用途 | 触发条件与运行器 | 计划执行的检查 |
+| --- | --- | --- |
+| [双架构发布](../../.github/workflows/release.yml) | 推送 `v3.3-Electro*` 标签或手动指定已有标签。使用 `ubuntu-22.04` 与 `ubuntu-22.04-arm` | 分架构执行 Rust、X11、Wayland、包内启动和元数据检查 |
+| [单独补建 ARM64](../../.github/workflows/release-arm64.yml) | 手动输入 `release_tag` 和 `runner_image`。默认 `ubuntu-22.04-arm`，另可选 `ubuntu-24.04-arm` | 编译测试与示例、核对 DEB、执行包内启动检查并生成元数据。该任务未运行完整的 Rust 和图形协议套件 |
+
+两条工作流都在对应架构的运行器上做检查，并在 `ubuntu:20.04` 容器中用 Rust 1.93.1 编译发行二进制。换用 24.04 运行器不会自动换掉打包容器。工作流只申请仓库读取权限，成功后将文件上传到 Actions 供下载，发布附件需另行核对与上传。
+
+## 运行前先核对标签
+
+> [!WARNING]
+> **3.3 正式版 源码中的标签校验尚未对齐。** 这两条工作流都接受 `v3.3-Electro-stable`，但[元数据脚本](../../tools/release_metadata.py)只匹配旧的 3.0 custom 和部分 3.2 标签。用正式版标签运行会得到 `ValueError: Invalid release tag`，无法由这份脚本生成完整的构建记录。发行页已有下载附件不能证明本仓库的工作流通过。
+
+另外，工作流会从标签导出 `SIDERA_VERSION`，但两处 `docker run` 都没有把该变量传入容器。[打包脚本](../../rust/build_deb.sh)将使用自身默认版本。构建其他标签时，容器生成的包名可能与宿主查找的文件名不符。开始补建前，请在所选工具提交中核对这两处，并查看[问题清单](../ISSUES.md)。不要为了绕过失败而移动标签或重命名其他版本的包。
 
 ## 来源与版本
 
-输入已发布的 `v3.0-Electro-testing-customYYYYMMDD.N` tag。应用、WPS 加载项、GNOME 扩展和 Cargo.lock 全部取自该 tag，包版本对应 `3.0-Electro-testing+customYYYYMMDD.N`。
-
-构建工具来自触发工作流的分支提交。旧 tag 中固定写死依赖的打包辅助脚本会替换为当前经过检查的脚本，使用实际 ARM64 ELF 计算依赖；不会把分支上的新应用功能混入旧 Release。`BUILDINFO-arm64.md` 分别记录应用提交与打包工具提交，`BUILD-SCRIPTS-arm64.tar.gz` 保存实际使用的脚本。
+- **应用提交**来自指定标签。核对 `rust/src`、`Cargo.toml`、`Cargo.lock`、WPS 加载项与 GNOME 扩展，确保与该标签一致。
+- **打包与验证提交**来自运行工作流所选的分支或标签。它提供 `rust/build_deb.sh`、`tools/deb_dependencies.py` 和元数据脚本。保留两份提交号及实际使用的构建脚本，便于日后追溯。
+- **版本对照**以 3.3 正式版为例，Git 标签为 `v3.3-Electro-stable`，对应的 DEB 名为 `sidera_3.3-Electro-stable_arm64.deb`。旧的 [custom.29 补包](2026-10-24-custom29.md)使用另一套标签格式和构建环境。
 
 ## 构建与核对
 
-1. 在 Actions 中手动运行该工作流，输入已有 Release tag 和构建系统。
-2. 工作流先检查构建机确为 AArch64 / arm64，再编译锁定依赖的应用；测试与示例也执行编译检查。
-3. 打包后解包核对主程序字节、版本、架构和动态依赖，通过 APT 模拟依赖解析。
-4. 在原生 ARM64 上对包内主程序运行隔离启动套件；使用私有 HOME、网络和虚拟显示，不连接真实桌面或 WPS。
-5. 下载成功任务的 artifact，核对 `SHA256SUMS-arm64`，再把 DEB、构建记录、脚本、测试报告和校验文件补到**同一 tag** 的 Release。
-
-工作流只有读取仓库的权限，成功后生成 artifact，**不会自动发布或覆盖 Release 资产**。正式上传后应重新下载 DEB 并核对哈希，发布说明需区分原 amd64 与新增 ARM64 的实际系统库要求。不要移动旧 tag 或把最新分支二进制放进旧版本。
+1. 在选定的工具提交上确认标签校验与版本传递已一致。运行 `Build ARM64 release asset`，选择已有的完整标签及原生 ARM64 运行器。
+2. 核对 `uname -m` 为 `aarch64`，`dpkg --print-architecture` 为 `arm64`。检查本次锁定依赖编译记录，并核对容器输出路径与 DEB 版本。
+3. 查看解包后的 `/usr/bin/sidera` 与本次编译产物的比较结果、APT 模拟安装和隔离启动报告。`MAX_GLIBC=2.31` 是对 ELF 所需最高 GLIBC 符号版本的上限。实际安装还要满足包中声明的依赖。
+4. 下载成功任务的 `sidera-arm64-<标签>` 构建产物。在同一目录核对 DEB、`BUILDINFO-arm64.md`、`BUILD-SCRIPTS-arm64.tar.gz`、`STARTUP-TESTS-arm64.txt` 和 `SHA256SUMS-arm64`。当前工作流配置的留存期为 30 天。
+5. 核对来源、哈希和测试范围后，只向对应版本补充附件。上传后重新下载并比较哈希，单独说明原有 amd64 包与新 ARM64 包的实际依赖。
 
 ## 下载后的验证
 
-从同一 Release 下载 ARM64 DEB 和 `SHA256SUMS-arm64`，在下载目录执行：
+在 Debian 或 Ubuntu 目标机上，将要检查的 **一份** ARM64 DEB 放在独立目录。在该目录运行下列只读检查。若目录里有同一次构建的完整校验清单和配套文件，也会检查清单。
 
 ```sh
-dpkg --print-architecture
-getconf GNU_LIBC_VERSION
-sha256sum --check SHA256SUMS-arm64 --ignore-missing
-dpkg-deb -f ./sidera_*_arm64.deb Architecture Version Depends
+(
+  set -eu
+  set -- ./sidera_*_arm64.deb
+  [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "请只保留一份 ARM64 DEB" >&2; exit 1; }
+  dpkg --print-architecture
+  getconf GNU_LIBC_VERSION
+  dpkg-deb -f "$1" Package Architecture Version Depends
+  sha256sum "$1"
+  if [ -f SHA256SUMS-arm64 ]; then
+    sha256sum --check SHA256SUMS-arm64
+  fi
+)
 ```
 
-只保留本次要安装的一份匹配文件，再使用 `sudo apt install ./实际包名_arm64.deb`。不要在 amd64 机器上强装，不要跳过依赖检查或替换系统 libc。
+若发布页仅提供 DEB，请把实际哈希与该版本发布来源公布的值逐字比对。3.3 正式版的两个 DEB 校验值见[安装说明](../../README.md#安装与开始使用)。架构或依赖不符时，请重新选择匹配的包，不要强制安装或替换系统 libc。
 
-ARM64 原生编译和隔离启动通过，不等于所有 ARM 设备、麒麟版本、图形桌面、触摸屏或 WPS 版本均通过验收。GNOME 原生扩展仍受其元数据声明的 Shell 版本限制；安装包不包含 WPS 或系统图形修复。具体已发布文件和验证范围见对应 Release 的 `BUILDINFO-arm64.md`。
+原生编译、APT 模拟与启动检查只覆盖对应运行器。飞腾设备、麒麟系统、GNOME 扩展、触摸屏和 WPS 演示仍需按[目标机验收矩阵](../TEST_ENVIRONMENT.md#人工验收矩阵)分别记录。

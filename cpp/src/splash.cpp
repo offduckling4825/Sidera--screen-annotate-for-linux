@@ -93,6 +93,6 @@ void StartupSplash::paintEvent(QPaintEvent*) {
   painter.setFont(font);
   painter.setPen(muted);
   painter.drawText(QPointF(mark.isNull() ? 30 : 58, 313), QStringLiteral("项目作者 Carl_Jin"));
-  const QString credits = QStringLiteral("定制开发 Gary_6Stones · 教程与反馈 ofkuyu");
+  const QString credits = QStringLiteral("定制开发 Gary_6Stones · 教程与体验顾问 ofkuyu");
   painter.drawText(QPointF(530 - painter.fontMetrics().horizontalAdvance(credits), 313), credits);
 }

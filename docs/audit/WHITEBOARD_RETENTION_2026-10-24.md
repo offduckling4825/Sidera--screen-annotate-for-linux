@@ -1,8 +1,8 @@
 # 白板关闭后保留内容
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · **旧版的退出保留行为已变更。** Rust 版切回课件时会清除本次白板笔迹和图形。需要保留板书时请先截图。详见[白板使用说明](../../README.md#切到白板展开推导)和[验收矩阵](../TEST_ENVIRONMENT.md#人工验收矩阵)。
 
-日期：2026-10-24；分支 `custom`。用户明确要求关闭白板保留内容、重开继续。本次针对当前安装的 Rust 版，不改变工具栏位置或样式。
+日期：2026-10-24；分支 `custom`。该阶段在 Rust 版中尝试关闭白板后保留内容、重开继续，工具栏位置和样式保持不变。后续版本已更改退出行为。
 
 ## 后续：进入白板自动使用画笔（`.12`）
 
@@ -10,9 +10,9 @@
 
 光标切换共用入口、右键转发、全局快捷键和单实例唤醒均遵守白板限制。白板内清除内容保留当前画笔/橡皮工具，收起侧栏也不会切成光标。原生 Wayland/GNOME 多输出同步包含进入前的工具，避免新增输出退出白板时恢复错误模式。按钮位置和命中区域不变。
 
-`cargo check --tests --examples --locked` 已通过，仅编译现有测试源和预览示例，没有执行测试或启动应用。人工验收由用户完成：分别从光标/橡皮进入白板，确认画笔选中、两侧光标置灰不可用；尝试清除、右键和快捷键后仍能绘图；关闭后恢复原工具，再打开仍保留内容并默认画笔。
+`cargo check --tests --examples --locked` 已通过，仅编译现有测试源和预览示例，没有执行测试或启动应用。人工验收步骤：分别从光标/橡皮进入白板，确认画笔选中、两侧光标置灰不可用；尝试清除、右键和快捷键后仍能绘图；关闭后恢复原工具，再打开仍保留内容并默认画笔。
 
-`cargo build --release --locked` 已通过，VM 已覆盖安装 `3.0-Electro-testing+custom20261024.12`，状态 `install ok installed`，主程序及原图标校验一致。GNOME 扩展和 WPS 加载项未变；只读确认扩展版本 4 / ACTIVE。安装时 Sidera PID 19462 仍运行 `.10` 的旧程序，需用户保存所需内容、退出后重开，无需重新登录桌面。没有结束旧进程或进行操作验收，未提交或 push。
+`cargo build --release --locked` 已通过，VM 已覆盖安装 `3.0-Electro-testing+custom20261024.12`，状态 `install ok installed`，主程序及原图标校验一致。GNOME 扩展和 WPS 加载项未变；只读确认扩展版本 4 / ACTIVE。安装时 Sidera PID 19462 仍运行 `.10` 的旧程序，需用户保存所需内容、退出后重开，无需重新登录桌面。没有结束旧进程或进行操作验收，记录时尚未提交。
 
 `.12` DEB SHA256：`0ae64be9afb6f5e33edf8a17a1c1e675a633eceb63a5ddd225c9057989676bf8`；主程序：`c9b819711e7a46e1d74881f350cb42dc86f465db66144e098ab5941dfd597649`。WSL 构建目录的 `whiteboard12-check.log`、`whiteboard12-build.log`、`whiteboard12-package.log` 记录构建；VM `/var/tmp/sidera-whiteboard12-install.log` 与 `sidera-whiteboard12-status.log` 记录安装与只读状态。回退目录 `/var/backups/sidera-compat-20261024/` 保存 `.11` 包与 `sidera-before-whiteboard12`。
 
@@ -43,7 +43,7 @@
 
 `cargo build --release --locked` 通过。VM 已覆盖安装 `3.0-Electro-testing+custom20261024.10`，dpkg 状态为 `install ok installed`，安装后主程序校验和与构建制品一致。GNOME 扩展与 WPS 加载项沿用 `.9`，本轮没有重新安装用户扩展或重启会话。构建副本与工作区全部 Rust 模块一致，20 个原布局/命中函数源码未变。
 
-安装前只读查询仍是 Shell PID 11860、缓存扩展版本 3 / ACTIVE，用户扩展磁盘文件已为版本 4；Sidera PID 13008 仍是旧进程。当前白板修复要重新打开 Sidera 才会加载，前一轮扩展的拖拽修复则仍需注销、重新登录；未代替用户结束进程或注销。实际操作尚未验收。
+安装前检查时，Shell PID 11860 加载的扩展仍为版本 3 / ACTIVE，磁盘上的用户扩展已为版本 4，Sidera PID 13008 仍是旧进程。当时的白板修复需重开 Sidera 才会加载，扩展拖拽修复需注销重登。此次没有结束进程或注销，实际操作尚未验收。
 
 | 制品 | SHA256 |
 | --- | --- |
@@ -52,6 +52,6 @@
 | 系统 `extension.js`（沿用 `.9`） | `97506baee83dff7938fb1346b4da2b6a1a2398bb9ddea7dbc2c03db1c5ab0000` |
 | WPS `js/bridge.js`（沿用 `.8`） | `a666696c7640565d0db48d005360214e247760df3ff2193d4d86e8fd0d639462` |
 
-构建记录位于 WSL `/var/tmp/sidera-install-d8d04c7-68421ff3/whiteboard10-check.log`、`whiteboard10-build.log` 和 `whiteboard10-package.log`。VM 安装记录为 `/var/tmp/sidera-whiteboard10-install.log`，只读状态记录为 `/var/tmp/sidera-whiteboard10-status.log`。本地包声明 `libc6 >= 2.43`，用于当前 Ubuntu 26.04.1 VM；没有改变仓库通用包的版本和最低 libc 声明。
+构建记录位于 WSL `/var/tmp/sidera-install-d8d04c7-68421ff3/whiteboard10-check.log`、`whiteboard10-build.log` 和 `whiteboard10-package.log`。VM 安装记录为 `/var/tmp/sidera-whiteboard10-install.log`，只读状态记录为 `/var/tmp/sidera-whiteboard10-status.log`。本地包声明 `libc6 >= 2.43`，用于当时的 Ubuntu 26.04.1 VM；没有改变仓库通用包的版本和最低 libc 声明。
 
-回退材料：`/var/backups/sidera-compat-20261024/` 保存 `.9` 包和 `sidera-before-whiteboard10`。未提交或 push。
+回退材料：`/var/backups/sidera-compat-20261024/` 保存 `.9` 包和 `sidera-before-whiteboard10`。记录时尚未提交。
