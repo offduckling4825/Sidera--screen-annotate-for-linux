@@ -127,7 +127,9 @@ impl BoardUniforms {
         data[25] = a;
         data[26] = b;
         data[27] = direction;
-        data[28] = 1.0;
+        // Only draw the grid and axes when the user actually added a coordinate
+        // guide. A fresh whiteboard page must stay empty.
+        data[28] = if app.coord.is_some() { 1.0 } else { 0.0 };
         data[29] = 1.8 * dpr;
         data[30] = 2.0 * dpr;
         data[31] = dpr;
@@ -352,12 +354,14 @@ fn fs_board(in: VsOut) -> @location(0) vec4<f32> {
     let p = in.pos.xy;
     let w = world(p);
     var color = board.bg.rgb;
-    let grid = line_alpha(w.x) + line_alpha(w.y) - line_alpha(w.x) * line_alpha(w.y);
-    color = mix(color, board.grid.rgb, clamp(grid, 0.0, 1.0) * board.grid.a);
-    let ax = max(axis_alpha(w.x), axis_alpha(w.y));
-    color = mix(color, board.axis.rgb, ax * board.axis.a);
-    let c = conic_alpha(w);
-    color = mix(color, board.curve.rgb, c * board.curve.a);
+    if (board.flags.x > 0.5) {
+        let grid = line_alpha(w.x) + line_alpha(w.y) - line_alpha(w.x) * line_alpha(w.y);
+        color = mix(color, board.grid.rgb, clamp(grid, 0.0, 1.0) * board.grid.a);
+        let ax = max(axis_alpha(w.x), axis_alpha(w.y));
+        color = mix(color, board.axis.rgb, ax * board.axis.a);
+        let c = conic_alpha(w);
+        color = mix(color, board.curve.rgb, c * board.curve.a);
+    }
     return vec4<f32>(color, 1.0);
 }
 
@@ -1021,6 +1025,7 @@ mod tests {
         // Default whiteboard background is the white board.
         assert_eq!(&board.data[8..11], &[1.0, 1.0, 1.0]);
         assert_eq!(board.data[24], 0.0); // no conic
+        assert_eq!(board.data[28], 0.0); // no coordinate guide, no grid/axes
     }
 
     #[test]
@@ -1035,5 +1040,6 @@ mod tests {
         let board = BoardUniforms::from_app(&app).unwrap();
         assert_eq!(board.data[24], 3.0);
         assert_eq!(board.data[27], 2.0);
+        assert_eq!(board.data[28], 1.0); // guide present, grid/axes enabled
     }
 }
