@@ -176,6 +176,72 @@ test('WppApplication and wps.ApiEvent work without a global Application alias', 
   assert.equal(f.context.bridgeState().pos, 3);
 });
 
+function slideMessages(f) {
+  return f.requests.map(url => new URL(url).searchParams.get('m'))
+    .filter(message => message?.startsWith('EVENT '))
+    .map(message => message.replace(/ sid=[^ ]+$/, ''));
+}
+
+test('NEXT tags the new position during synchronous callbacks, never an external page turn', () => {
+  const f = fixture();
+  f.context.startBridge();
+  f.context.BRIDGE_FULL = false;
+  const view = f.app.ActivePresentation.SlideShowWindow.View;
+  view.Next = () => {
+    f.emit('SlideShowOnNext');
+    view.CurrentShowPosition++;
+    f.emit('SlideShowNextSlide');
+    f.emit('SlideShowNextClick');
+  };
+  f.context.bridgeCmd('NEXT');
+  view.CurrentShowPosition++;
+  f.emit('SlideShowNextSlide');
+  assert.deepEqual(slideMessages(f), [
+    'EVENT SlideShowOnNext pos=3 click=2 ready=0',
+    'EVENT SlideShowNextSlide pos=4 click=2 ready=0 nav=toolbar',
+    'EVENT SlideShowNextClick pos=4 click=2 ready=0 nav=toolbar',
+    'EVENT SlideShowNextSlide pos=5 click=2 ready=0',
+  ]);
+});
+
+test('PREV reports the new position when WPS emits only the old one and leaves the retry untagged', () => {
+  const f = fixture();
+  f.context.startBridge();
+  const view = f.app.ActivePresentation.SlideShowWindow.View;
+  view.Previous = () => {
+    f.emit('SlideShowOnPrevious');
+    view.CurrentShowPosition--;
+  };
+  f.context.bridgeCmd('PREV');
+  view.CurrentShowPosition--; // Keyboard navigation before the delayed callback.
+  f.retry();
+  assert.deepEqual(slideMessages(f), [
+    'EVENT SlideShowOnPrevious pos=3 click=2 ready=0',
+    'EVENT SlideShowState pos=2 click=2 ready=0 nav=toolbar',
+    'EVENT SlideShowOnPrevious pos=1 click=2 ready=0',
+  ]);
+});
+
+test('animation steps, command failures and slideshow changes leave no toolbar marker', () => {
+  for (const scenario of ['animation', 'failure', 'new show']) {
+    const f = fixture();
+    f.context.startBridge();
+    const view = f.app.ActivePresentation.SlideShowWindow.View;
+    view.Next = () => {
+      if (scenario === 'animation') view.GetClickIndex = () => 3;
+      else view.CurrentShowPosition++;
+      f.emit(scenario === 'new show' ? 'SlideShowBegin' : 'SlideShowNextClick');
+      if (scenario === 'failure') throw new Error('WPS busy');
+    };
+    f.context.bridgeCmd('NEXT');
+    view.CurrentShowPosition++;
+    f.emit('SlideShowNextSlide');
+    const messages = slideMessages(f);
+    assert.equal(messages.length, 2);
+    for (const message of messages) assert.doesNotMatch(message, /nav=/, scenario);
+  }
+});
+
 test('absolute page jump works in show and edit views and rejects a replaced document', () => {
   for (const showing of [false, true]) {
     const f = fixture();

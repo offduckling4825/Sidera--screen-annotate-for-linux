@@ -1765,6 +1765,9 @@ fn rapid_cursor_paging_keeps_the_key_under_the_finger_and_ignores_skipped_ink() 
         touch(&mut app, &mut ip, TouchKind::End);
         assert_eq!(app.current_slide, 2);
         assert!(app.page_has_ink);
+        resolve_drawing_tools_auto_update(&rt, &mut app);
+        assert!(!app.drawing_tools.expanded(), "the next key must stay put between taps");
+        assert_eq!(ui::control_rect(&app, next), Some(key));
         touch(&mut app, &mut ip, TouchKind::Begin);
         resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(2));
         assert!(!app.drawing_tools.expanded());
@@ -1778,6 +1781,50 @@ fn rapid_cursor_paging_keeps_the_key_under_the_finger_and_ignores_skipped_ink() 
         assert_eq!(app.mode, 1);
         assert!(app.drawing_tools.expanded(), "selecting the pen bypasses page dwell");
     }
+}
+
+#[test]
+fn toolbar_delays_only_the_drawer_and_an_external_page_cancels_the_wait() {
+    let (rt, mut app, _) = fixture(true);
+    switch_to_draw(&rt, &mut app, 1);
+    paint::stroke_tapered(&mut app, (20, 20), (80, 20), 6, 6);
+    switch_to_cursor(&rt, &mut app);
+    resolve_drawing_tools_auto_update(&rt, &mut app);
+    handle_btn(&rt, &mut app, None, Btn::Next, true);
+    assert_eq!(app.current_slide, 2);
+    assert!(!app.page_has_ink);
+    resolve_drawing_tools_auto_update(&rt, &mut app);
+    assert!(app.drawing_tools.expanded(), "do not move the arrow on the first tap");
+    resolve_drawing_tools_at(&rt, &mut app, Instant::now() + Duration::from_secs(1));
+    assert!(!app.drawing_tools.expanded());
+    handle_btn(&rt, &mut app, None, Btn::Prev, false);
+    assert_eq!(app.current_slide, 1);
+    assert!(app.page_has_ink);
+    resolve_drawing_tools_auto_update(&rt, &mut app);
+    assert!(!app.drawing_tools.expanded(), "restore ink before expanding");
+    app.slide_cache.insert(3, app.canvas.clone());
+    app.switch_page(3);
+    resolve_drawing_tools_auto_update(&rt, &mut app);
+    assert!(app.drawing_tools.expanded(), "an external turn must not inherit the wait");
+}
+
+#[test]
+fn wps_toolbar_turns_defer_layout_but_ordinary_position_events_do_not() {
+    let (rt, mut app, mut ip) = ui_fixture();
+    let mut timers = Timers::new();
+    app.wps_real_pos = 1;
+    app.drawing_tools.set_expanded(true);
+    let mut change = |app: &mut App, event| {
+        let update = WpsUpdate { connected: true, events: vec![event] };
+        tick_shared(&rt, app, &mut ip, None, &update, &mut timers, false);
+        resolve_drawing_tools_auto_update(&rt, app);
+    };
+    change(&mut app, WpsEvent::ToolbarPos(2));
+    assert_eq!(app.current_slide, 2);
+    assert!(app.drawing_tools.expanded());
+    change(&mut app, WpsEvent::RealPos(3));
+    assert_eq!(app.current_slide, 3);
+    assert!(!app.drawing_tools.expanded());
 }
 
 #[test]

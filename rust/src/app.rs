@@ -783,7 +783,7 @@ impl App {
         if self.clear_history.available(self.current_slide, self.whiteboard) {
             self.page_has_ink = self.canvas.pixels().iter().any(|pixel| pixel.alpha() != 0);
         }
-        self.follow_page_after_dwell();
+        self.follow_current_page();
     }
 
     // ---- 手势复位 ----
@@ -812,9 +812,9 @@ impl App {
         self.drawing_tools.waiting_for_page(now, in_use)
     }
 
-    fn follow_page_after_dwell(&mut self) {
+    fn follow_current_page(&mut self) {
         if self.mode == 0 && !self.collapsed {
-            self.drawing_tools.page_changed_at(std::time::Instant::now());
+            self.drawing_tools.request_page_update();
         }
     }
 
@@ -999,7 +999,7 @@ impl App {
             self.page_has_ink = false;
         }
         self.clear_undo();
-        self.follow_page_after_dwell();
+        self.follow_current_page();
         self.update_preview_cache_window();
     }
 

@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use crate::ui::Btn;
 
 const DURATION: Duration = Duration::from_millis(120);
+const PAGE_OPEN_DELAY: Duration = Duration::from_millis(600);
+const PAGE_CLOSE_DELAY: Duration = Duration::from_millis(900);
 
 const PRESENTATION_IDLE: Duration = Duration::from_secs(6);
 const FADE_DURATION: Duration = Duration::from_millis(300);
@@ -191,6 +193,7 @@ pub struct DrawingTools {
     frame: DrawerFrame,
     transition: Option<(Instant, DrawerFrame)>,
     auto_update: Option<AutoUpdate>,
+    toolbar_deadline: Option<Instant>,
 }
 
 impl DrawingTools {
@@ -207,18 +210,27 @@ impl DrawingTools {
     }
 
     pub fn request_page_update(&mut self) {
+        // An external turn supersedes any earlier run of toolbar taps.
+        self.toolbar_deadline = None;
         self.auto_update = Some(AutoUpdate::FollowPage);
     }
 
-    /// A page turn applies on the next resolve. There is no dwell timer: the
-    /// only deferral is an active finger or stroke, handled by the caller.
-    pub(crate) fn page_changed_at(&mut self, _now: Instant) {
-        self.auto_update = Some(AutoUpdate::FollowPage);
+    /// Only defer a pending layout decision. The page and its ink are already live.
+    pub(crate) fn defer_toolbar_turn_at(&mut self, now: Instant) {
+        if self.auto_update == Some(AutoUpdate::FollowPage) {
+            let delay = if self.expanded() { PAGE_CLOSE_DELAY } else { PAGE_OPEN_DELAY };
+            self.toolbar_deadline = Some(now + delay);
+        }
     }
 
-    pub(crate) fn waiting_for_page(&self, _now: Instant, in_use: bool) -> bool { in_use }
+    pub(crate) fn toolbar_turn_pending(&self) -> bool { self.toolbar_deadline.is_some() }
+
+    pub(crate) fn waiting_for_page(&self, now: Instant, in_use: bool) -> bool {
+        in_use || self.toolbar_deadline.is_some_and(|deadline| now < deadline)
+    }
 
     pub fn take_auto_update(&mut self) -> Option<AutoUpdate> {
+        self.toolbar_deadline = None;
         self.auto_update.take()
     }
 
@@ -232,6 +244,7 @@ impl DrawingTools {
 
     pub(crate) fn set_layout_at(&mut self, layout: DrawerLayout, now: Instant) {
         self.auto_update = None;
+        self.toolbar_deadline = None;
         if self.layout == layout { return; }
         self.advance_at(now);
         self.layout = layout;
@@ -346,18 +359,24 @@ mod tests {
     }
 
     #[test]
-    fn page_turn_applies_immediately_and_only_an_active_gesture_defers_it() {
+    fn only_toolbar_turns_defer_layout_and_each_tap_restarts_the_delay() {
         let mut tools = DrawingTools::default();
         let start = Instant::now();
-        tools.page_changed_at(start);
-        assert!(!tools.waiting_for_page(start, false), "no dwell timer any more");
-        assert!(tools.waiting_for_page(start, true), "an active gesture defers the layout");
-        assert_eq!(tools.take_auto_update(), Some(AutoUpdate::FollowPage));
-        tools.set_expanded_at(true, start);
-        assert_eq!(tools.take_auto_update(), None);
-        tools.page_changed_at(start);
-        assert!(!tools.waiting_for_page(start, false));
-        assert_eq!(tools.take_auto_update(), Some(AutoUpdate::FollowPage));
+        for (expanded, millis) in [(false, 600), (true, 900)] {
+            tools.set_expanded_at(expanded, start);
+            tools.request_page_update();
+            assert!(!tools.waiting_for_page(start, false));
+            tools.defer_toolbar_turn_at(start);
+            let second = start + Duration::from_millis(300);
+            tools.defer_toolbar_turn_at(second);
+            let deadline = second + Duration::from_millis(millis);
+            assert!(tools.waiting_for_page(deadline - Duration::from_millis(1), false));
+            assert!(!tools.waiting_for_page(deadline, false));
+            assert!(tools.waiting_for_page(deadline, true));
+            tools.request_page_update();
+            assert!(!tools.waiting_for_page(second, false), "external navigation overrides the delay");
+            assert_eq!(tools.take_auto_update(), Some(AutoUpdate::FollowPage));
+        }
     }
 
     #[test]
