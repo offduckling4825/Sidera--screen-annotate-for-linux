@@ -1,10 +1,17 @@
 # 更新记录
 
+## 3.3-Electro-stable · 稳定版（2026-12-12）
+
+- 白板避让新增 `WM_CLASS=sapientia`：Sapientia 与希沃白板 5（`easinote`）可见时，都会自动收起侧边栏并禁止打开。
+- 诊断信息中的“希沃白板避让”改为“白板避让”，同时覆盖两类白板窗口。
+- Windows 版接入 wgpu：使用 D3D12 + DirectComposition 透明合成，白板背景、网格与圆锥曲线由 GPU 绘制；创建或呈现失败时自动回退 tiny-skia CPU。
+- 版本号改为 `3.3-Electro-stable`。
+
 ## 3.3-Electro-rc.3 · 渲染路径修正（2026-12-11）
 
 - “渲染兼容模式”改为默认关闭：关闭时优先 GPU，开启后仅 CPU；旧 `gpuRender` 配置会自动迁移。
 - 新增 Vulkan / OpenGL 后端选择，启动时优先尝试 OpenGL；两者都可用时在“设置 → 常规”显示切换。
-- GPU 路径把笔迹和 UI 拆成两张常驻纹理，只上传脏区；白板图形拖动时不再重复上传整张笔迹画布。
+- GPU 路径改为由 tiny-skia 合成整块脏区后上传单一纹理，避免分层纹理导致笔迹不可见。
 - 新增 `SIDERA_PERF=1` 分段计时，记录 UI 渲染、ink/UI 上传、交换链获取和 present 耗时。
 - 启动时记录各后端不可用原因，便于现场判断驱动或合成器限制。
 - 版本号改为 `3.3-Electro-rc.3`。

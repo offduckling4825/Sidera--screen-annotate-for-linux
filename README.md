@@ -9,7 +9,7 @@
 轻量、免费、开源：把注意力留给课堂。
 
 [![CI](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml)
-[![阶段](https://img.shields.io/badge/3.3-Electro-rc.3-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)
+[![阶段](https://img.shields.io/badge/3.3-Electro-stable-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)
 [![平台](https://img.shields.io/badge/platform-Linux-5a6f69?style=flat-square)](#桌面与安装包兼容性)
 [![许可](https://img.shields.io/badge/license-GPL_v3-5a6f69?style=flat-square)](LICENSE)
 
@@ -27,7 +27,7 @@
 
 | 版本 | 技术栈 | 版本号 | 适用场景 |
 | --- | --- | --- | --- |
-| **Rust 版（主推）** | 纯 Rust，不依赖 Qt / libX11；tiny-skia 光栅化，可选 wgpu 合成 | `3.3-Electro-rc.3` | X11 与 Wayland 通用；轻量、低依赖，适合老机器和国产化教室机 |
+| **Rust 版（主推）** | 纯 Rust，不依赖 Qt / libX11；tiny-skia 光栅化，可选 wgpu 合成 | `3.3-Electro-stable` | X11 与 Wayland 通用；轻量、低依赖，适合老机器和国产化教室机 |
 | **C++ / Qt5 版（legacy）** | C++17 + Qt5 | `3.3-Electro-rc.1` | 经典实现，长期在 X11 教室环境验证 |
 
 > Rust 版主程序不硬链接 Qt、libX11 或 Vulkan；基础运行依赖为 `libc6` 与 `libgcc-s1`，Wayland、GPU 等能力按桌面环境动态加载。两套实现使用相同的 `sidera` 包名，安装会替换已有版本，**二选一安装**。
@@ -63,7 +63,7 @@
 - **托盘与进程屏蔽**：托盘可打开设置、切换批注/光标、进入白板和退出；设置中可以扫描并屏蔽启动后不需要的进程。
 - **WPS 演示联动**：提供页码、跳页、从当前页开始、上下翻页和放映状态；命令优先走 WebSocket，不可用时回退 SSE。只有真实换页才切换批注缓存，页内动画不会丢失笔迹。
 - **双架构**：原生支持 x86_64（amd64）和 aarch64（arm64），适配国产化 Linux 教室机。
-- **可选 GPU 渲染**：Linux 启动时优先尝试 OpenGL，再尝试 Vulkan；白板背景、网格和圆锥曲线由 wgpu 绘制，探测或 surface 创建失败时自动回退 tiny-skia CPU。“渲染兼容模式”默认关闭，关闭时优先 GPU，开启后强制 CPU（重启生效）。
+- **可选 GPU 渲染**：Linux 启动时优先尝试 OpenGL，再尝试 Vulkan；Windows 使用 D3D12 + DirectComposition 透明合成。白板背景、网格和圆锥曲线由 wgpu 绘制，探测或 surface 创建失败时自动回退 tiny-skia CPU。“渲染兼容模式”默认关闭，关闭时优先 GPU，开启后强制 CPU（重启生效）。
 
 ## 课堂操作
 
@@ -114,7 +114,7 @@
 | amd64 / ARM64 | 提供两种原生架构的 DEB | 实际依赖以 DEB 的 `Depends` 和对应 BUILDINFO 为准，真实桌面仍需验收。 |
 | 麒麟等发行版 | 需要匹配系统库与桌面环境 | 分别核对架构、glibc 和桌面版本，不能只看处理器名称。 |
 
-GPU 渲染目前用于 Linux X11 / Wayland 主覆盖层；GNOME 原生扩展仍由 CPU 合成，Windows 版暂未接入 wgpu。
+GPU 渲染用于 Linux X11 / Wayland 主覆盖层和 Windows 覆盖层（D3D12 + DirectComposition）；GNOME 原生扩展仍由 CPU 合成。GPU 驱动或合成器不支持透明 surface 时，Windows 与 Linux 都会自动回退到 tiny-skia CPU。
 
 ### 触摸（X11）
 
@@ -134,16 +134,16 @@ dpkg --print-architecture
 getconf GNU_LIBC_VERSION
 ```
 
-Rust 版当前为 `3.3-Electro-rc.3`；C++ / Qt5 版（legacy）仍为 `3.3-Electro-rc.1`。两者使用相同的 `sidera` 包名，**二选一安装**：
+Rust 版当前为 `3.3-Electro-stable`；C++ / Qt5 版（legacy）仍为 `3.3-Electro-rc.1`。两者使用相同的 `sidera` 包名，**二选一安装**：
 
 ```sh
-sudo apt install ./sidera_3.3-Electro-rc.3_amd64.deb   # amd64
-sudo apt install ./sidera_3.3-Electro-rc.3_arm64.deb   # arm64
+sudo apt install ./sidera_3.3-Electro-stable_amd64.deb   # amd64
+sudo apt install ./sidera_3.3-Electro-stable_arm64.deb   # arm64
 ```
 
 > 也可以直接用 `dpkg -i`，但推荐 `apt install ./xxx.deb`，让包管理器补齐依赖。不要跳过依赖检查，也不要替换系统 libc。
 
-RPM / Arch 包可由源码构建（见下文），文件名分别为 `sidera-3.3-Electro.rc.3.<arch>.rpm`（RPM 使用 `Version: 3.3` + `Release: Electro.rc.3`）和 `sidera-3.3_electro_rc.3-1-<arch>.pkg.tar.zst`（Arch 的 `pkgver` 不允许 `-`，改用 `_`）。
+RPM / Arch 包可由源码构建（见下文），文件名分别为 `sidera-3.3-Electro.stable.<arch>.rpm`（RPM 使用 `Version: 3.3` + `Release: Electro.stable`）和 `sidera-3.3_electro_stable-1-<arch>.pkg.tar.zst`（Arch 的 `pkgver` 不允许 `-`，改用 `_`）。
 
 ### 2. 选择桌面入口
 
@@ -167,13 +167,13 @@ sidera-wps-addin-install
 
 启动失败时查看 `${XDG_STATE_HOME:-$HOME/.local/state}/sidera/startup-error.log`。课堂诊断日志写入 `~/sidera-diagnostic.log`，也可以在“设置 → 诊断信息 / 日志”中查看带 `[INFO]`、`[WARN]`、`[ERROR]` 级别的最近记录。提交日志前请移除用户名、课件路径和个人信息。
 
-现场排查渲染问题时，可用 `SIDERA_PERF=1` 输出 UI 渲染、ink/UI 上传、交换链获取和 present 的分段耗时；`SIDERA_RENDER=cpu|gl|vulkan` 可临时强制渲染路径。
+现场排查渲染问题时，可用 `SIDERA_PERF=1` 输出 UI 渲染、ink/UI 上传、交换链获取和 present 的分段耗时；`SIDERA_RENDER=cpu|gl|vulkan|dx12` 可临时强制渲染路径（Windows 使用 `dx12`）。
 
 ## 从源码构建
 
 ### Rust 版
 
-工具链固定为 **1.93.1**（见 `rust/rust-toolchain.toml`）。构建产物不硬链接 Qt、libX11 或 Vulkan；基础运行依赖是 `libc6` 和 `libgcc-s1`。GPU 渲染按需动态加载 Vulkan / EGL，未安装或探测失败时自动回退到 tiny-skia CPU。
+工具链固定为 **1.93.1**（见 `rust/rust-toolchain.toml`）。构建产物不硬链接 Qt、libX11 或 Vulkan；基础运行依赖是 `libc6` 和 `libgcc-s1`。GPU 渲染按需动态加载 Vulkan / EGL；Windows 通过 D3D12 + DirectComposition 呈现，驱动不可用或探测失败时自动回退到 tiny-skia CPU。
 
 ```sh
 cd rust

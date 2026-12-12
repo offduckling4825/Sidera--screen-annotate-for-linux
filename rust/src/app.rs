@@ -9,7 +9,7 @@ use crate::page_cache::PageCache;
 use tiny_skia::{Color, Pixmap};
 
 // ---------------- 常量（与原 C++ app.h 对齐） ----------------
-pub const VERSION: &str = "3.3-Electro-rc.3";
+pub const VERSION: &str = "3.3-Electro-stable";
 // 侧边栏基准尺寸（与 C++ 版对齐：56/34/24/19；可在设置里用「侧边栏大小」缩放）
 pub const SB_BASE_W: f64 = 56.0;
 pub const SB_BASE_BTN: f64 = 44.0;
@@ -218,7 +218,7 @@ pub struct App {
     // 侧边栏
     pub launch: crate::launch::Launch,
     pub collapsed: bool,
-    /// Seewo Whiteboard 5 is visible: collapse the toolbar and refuse to open it.
+    /// Seewo Whiteboard 5 or Sapientia is visible: collapse the toolbar and refuse to open it.
     pub avoid_active: bool,
     pub drawing_tools: crate::toolbar::DrawingTools,
     pub tool_selector: crate::toolbar::ToolSelector,

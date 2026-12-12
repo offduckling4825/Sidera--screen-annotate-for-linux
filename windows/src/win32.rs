@@ -63,14 +63,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
     ULW_ALPHA, UpdateLayeredWindowIndirect, UPDATELAYEREDWINDOWINFO, WNDCLASSW, LWA_ALPHA,
     WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE,
     WM_CLOSE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK,
     WM_KEYDOWN, WM_CHAR, WM_SIZE,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE, HICON, IMAGE_ICON, LR_DEFAULTSIZE,
     LR_LOADFROMFILE,
 };
@@ -111,6 +112,12 @@ pub enum WinEvent {
 pub struct Win32Plat {
     visual_hwnd: HWND,
     input_hwnd: HWND,
+    gpu_hwnd: HWND,
+    gpu: RefCell<Option<sidera_core::gpu::Presenter>>,
+    gpu_wanted: bool,
+    gpu_tried: Cell<bool>,
+    gpu_shown: Cell<bool>,
+    board: RefCell<Option<sidera_core::gpu::BoardUniforms>>,
     origin: Cell<(i32, i32)>,
     phys_w: Cell<i32>,
     phys_h: Cell<i32>,
@@ -318,6 +325,34 @@ impl Win32Plat {
             let empty_region = CreateRectRgn(0, 0, 0, 0);
             SetWindowRgn(input, empty_region, 1);
 
+            // The GPU overlay is a separate, non-layered window. wgpu's DX12
+            // DirectComposition path needs WS_EX_NOREDIRECTIONBITMAP and cannot
+            // share the UpdateLayeredWindow surface used by the CPU fallback.
+            // Keep it hidden until the first successful GPU frame.
+            let gpu_ex = WS_EX_NOREDIRECTIONBITMAP
+                | WS_EX_TRANSPARENT
+                | WS_EX_TOPMOST
+                | WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE;
+            let gpu_title = wide("Sidera GPU");
+            let gpu = CreateWindowExW(
+                gpu_ex,
+                class_name.as_ptr(),
+                gpu_title.as_ptr(),
+                WS_POPUP,
+                vx,
+                vy,
+                vw,
+                vh,
+                null_mut(),
+                null_mut(),
+                hinstance,
+                null(),
+            );
+            if gpu.is_null() {
+                log::warn!("[GPU] CreateWindowExW(gpu) 失败，继续使用 CPU");
+            }
+
             let dpi = GetDpiForWindow(visual).max(96);
             let scale = (dpi as f64 / 96.0).clamp(1.0, 4.0);
 
@@ -356,6 +391,12 @@ impl Win32Plat {
             let plat = Box::new(Win32Plat {
                 visual_hwnd: visual,
                 input_hwnd: input,
+                gpu_hwnd: gpu,
+                gpu: RefCell::new(None),
+                gpu_wanted: sidera_core::gpu::requested(),
+                gpu_tried: Cell::new(false),
+                gpu_shown: Cell::new(false),
+                board: RefCell::new(None),
                 origin: Cell::new((vx, vy)),
                 phys_w: Cell::new(vw),
                 phys_h: Cell::new(vh),
@@ -384,6 +425,9 @@ impl Win32Plat {
             let ptr = &*plat as *const Win32Plat as isize;
             SetWindowLongPtrW(visual, GWLP_USERDATA, ptr);
             SetWindowLongPtrW(input, GWLP_USERDATA, ptr);
+            if !gpu.is_null() {
+                SetWindowLongPtrW(gpu, GWLP_USERDATA, ptr);
+            }
 
             RegisterHotKey(
                 input,
@@ -419,8 +463,86 @@ impl Win32Plat {
             );
             ShowWindow(visual, SW_SHOWNOACTIVATE);
             ShowWindow(input, SW_SHOWNOACTIVATE);
+            plat.ensure_gpu();
 
             Ok(plat)
+        }
+    }
+
+    /// Create the D3D12 presenter once. The GPU window stays hidden until the
+    /// first successful frame, so a driver failure never leaves a black screen.
+    fn ensure_gpu(&self) {
+        if !self.gpu_wanted || self.gpu_tried.replace(true) || self.gpu_hwnd.is_null() {
+            return;
+        }
+        let (width, height) = (self.phys_w.get(), self.phys_h.get());
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        match sidera_core::gpu::windows_presenter(
+            self.gpu_hwnd as isize,
+            width as u32,
+            height as u32,
+        ) {
+            Ok(presenter) => {
+                log::info!("[GPU] {}", presenter.info().label());
+                *self.gpu.borrow_mut() = Some(presenter);
+            }
+            Err(reason) => {
+                log::info!("[GPU] Windows 回退到 tiny-skia：{reason}");
+            }
+        }
+    }
+
+    fn hide_gpu_window(&self) {
+        unsafe {
+            if !self.gpu_hwnd.is_null() {
+                ShowWindow(self.gpu_hwnd, SW_HIDE);
+            }
+            ShowWindow(self.visual_hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                self.visual_hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+        self.gpu_shown.set(false);
+        self.dirty.set(true);
+        self.dirty_rect.set(Some((0, 0, self.phys_w.get(), self.phys_h.get())));
+    }
+
+    fn show_gpu_window(&self) {
+        if self.gpu_shown.replace(true) {
+            return;
+        }
+        unsafe {
+            ShowWindow(self.gpu_hwnd, SW_SHOWNOACTIVATE);
+            ShowWindow(self.visual_hwnd, SW_HIDE);
+            SetWindowPos(
+                self.gpu_hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    fn resize_gpu(&self, width: i32, height: i32) {
+        let mut failed = false;
+        if let Some(presenter) = self.gpu.borrow_mut().as_mut() {
+            failed = !presenter.resize(width as u32, height as u32);
+        }
+        if failed {
+            self.gpu.borrow_mut().take();
+            self.hide_gpu_window();
+            log::warn!("[GPU] Windows presenter 尺寸重建失败，回退到 tiny-skia");
         }
     }
 
@@ -494,6 +616,18 @@ impl Win32Plat {
             self.phys_w.set(vw);
             self.phys_h.set(vh);
             self.scale.set(scale);
+            if !self.gpu_hwnd.is_null() {
+                SetWindowPos(
+                    self.gpu_hwnd,
+                    HWND_TOPMOST,
+                    vx,
+                    vy,
+                    vw,
+                    vh,
+                    SWP_NOACTIVATE | if self.gpu_shown.get() { SWP_SHOWWINDOW } else { 0 },
+                );
+            }
+            self.resize_gpu(vw, vh);
             self.dirty.set(true);
             self.dirty_rect.set(Some((0, 0, vw, vh)));
             let rects = self.input_rects.borrow().clone();
@@ -778,17 +912,31 @@ impl Win32Plat {
 
     pub fn show(&self) {
         unsafe {
-            ShowWindow(self.visual_hwnd, SW_SHOWNOACTIVATE);
+            if self.gpu_shown.get() && !self.gpu_hwnd.is_null() {
+                ShowWindow(self.gpu_hwnd, SW_SHOWNOACTIVATE);
+                ShowWindow(self.visual_hwnd, SW_HIDE);
+                SetWindowPos(
+                    self.gpu_hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            } else {
+                ShowWindow(self.visual_hwnd, SW_SHOWNOACTIVATE);
+                SetWindowPos(
+                    self.visual_hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
             ShowWindow(self.input_hwnd, SW_SHOWNOACTIVATE);
-            SetWindowPos(
-                self.visual_hwnd,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
             SetWindowPos(
                 self.input_hwnd,
                 HWND_TOPMOST,
@@ -1071,6 +1219,7 @@ impl Win32Plat {
 impl Drop for Win32Plat {
     fn drop(&mut self) {
         self.close_settings_window();
+        self.gpu.borrow_mut().take();
         unsafe {
             UnregisterHotKey(self.input_hwnd, HOTKEY_TOGGLE);
             UnregisterHotKey(self.input_hwnd, HOTKEY_QUIT);
@@ -1081,6 +1230,9 @@ impl Drop for Win32Plat {
             }
             SetWindowLongPtrW(self.input_hwnd, GWLP_USERDATA, 0);
             SetWindowLongPtrW(self.visual_hwnd, GWLP_USERDATA, 0);
+            if !self.gpu_hwnd.is_null() {
+                SetWindowLongPtrW(self.gpu_hwnd, GWLP_USERDATA, 0);
+            }
             if !self.hdc_mem.is_null() && !self.old_bitmap.get().is_null() {
                 SelectObject(self.hdc_mem, self.old_bitmap.get());
             }
@@ -1095,6 +1247,9 @@ impl Drop for Win32Plat {
             }
             DestroyWindow(self.input_hwnd);
             DestroyWindow(self.visual_hwnd);
+            if !self.gpu_hwnd.is_null() {
+                DestroyWindow(self.gpu_hwnd);
+            }
         }
     }
 }
@@ -1141,7 +1296,10 @@ impl Backend for Win32Plat {
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
         unsafe {
             let window = GetForegroundWindow();
-            if window.is_null() || window == self.visual_hwnd || window == self.input_hwnd { return None; }
+            if window.is_null() || window == self.visual_hwnd || window == self.input_hwnd
+                || window == self.gpu_hwnd {
+                return None;
+            }
             let mut info: GUITHREADINFO = std::mem::zeroed();
             info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
             let thread = GetWindowThreadProcessId(window, std::ptr::null_mut());
@@ -1182,6 +1340,9 @@ impl Backend for Win32Plat {
         if pw <= 0 || ph <= 0 || self.bits.get().is_null() {
             return;
         }
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present(pm, px, py);
+        }
         let src = pm.data();
         let dst = unsafe {
             std::slice::from_raw_parts_mut(self.bits.get(), (self.phys_w.get() * self.phys_h.get() * 4) as usize)
@@ -1213,6 +1374,45 @@ impl Backend for Win32Plat {
             }));
         }
         self.dirty.set(true);
+    }
+
+    fn present_ink(&self, canvas: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
+        let scale = self.scale.get();
+        let px = (x as f64 * scale).round() as i32;
+        let py = (y as f64 * scale).round() as i32;
+        let pw = (w as f64 * scale).round() as i32;
+        let ph = (h as f64 * scale).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present_ink(canvas, px, py, pw, ph);
+        }
+    }
+
+    fn present_ui(&self, pm: &Pixmap, x: i32, y: i32) {
+        let scale = self.scale.get();
+        let px = (x as f64 * scale).round() as i32;
+        let py = (y as f64 * scale).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present_ui(pm, px, py);
+        }
+    }
+
+    fn set_board(&self, board: Option<sidera_core::gpu::BoardUniforms>) {
+        *self.board.borrow_mut() = board;
+    }
+
+    fn gpu_active(&self) -> bool {
+        self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+
+    fn available_backends(&self) -> u8 {
+        0
+    }
+
+    fn render_info(&self) -> String {
+        match self.gpu.borrow().as_ref() {
+            Some(gpu) => gpu.info().label(),
+            None => "CPU（tiny-skia）".into(),
+        }
     }
 
     fn set_input_region(&self, rects: &[IRect], full: bool) {
@@ -1368,7 +1568,9 @@ impl Backend for Win32Plat {
         true
     }
 
-    fn set_scale(&self, _scale: f64) {}
+    fn set_scale(&self, _scale: f64) {
+        self.ensure_gpu();
+    }
 
     fn device_pixel_ratio(&self) -> f64 {
         self.scale.get()
@@ -1386,6 +1588,17 @@ impl Backend for Win32Plat {
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
+                if !self.gpu_hwnd.is_null() && self.gpu_shown.get() {
+                    SetWindowPos(
+                        self.gpu_hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
                 SetWindowPos(
                     self.input_hwnd,
                     HWND_TOPMOST,
@@ -1397,6 +1610,18 @@ impl Backend for Win32Plat {
                 );
                 self.last_topmost.set(Instant::now());
             }
+        }
+        if let Some(mut presenter) = self.gpu.borrow_mut().take() {
+            presenter.set_board(self.board.borrow().clone());
+            if presenter.flush() {
+                self.dirty.set(false);
+                self.dirty_rect.set(None);
+                *self.gpu.borrow_mut() = Some(presenter);
+                self.show_gpu_window();
+                return;
+            }
+            log::warn!("[GPU] Windows D3D12 surface 不可用，回退到 tiny-skia");
+            self.hide_gpu_window();
         }
         if !self.dirty.get() {
             return;

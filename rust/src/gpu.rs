@@ -7,15 +7,18 @@
 //! existing tiny-skia path.
 // Copyright (C) 2026 Carl_Jin   GNU GPL v3
 
+#[cfg(unix)]
 use std::ffi::c_void;
+#[cfg(unix)]
 use std::num::NonZeroU32;
+#[cfg(unix)]
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
-use raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, RawDisplayHandle, RawWindowHandle,
-};
+#[cfg(unix)]
+use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle};
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use tiny_skia::Pixmap;
 
 fn perf_enabled() -> bool {
@@ -151,12 +154,16 @@ fn rgba_rgb(rgb: u32, alpha: u8) -> [f32; 4] {
     ]
 }
 
+#[cfg(unix)]
 #[derive(Debug)]
 struct DisplaySource(RawDisplayHandle);
 // Raw handles are plain pointers owned by the windowing backend and are only
 // used while the process runs on the main thread.
+#[cfg(unix)]
 unsafe impl Send for DisplaySource {}
+#[cfg(unix)]
 unsafe impl Sync for DisplaySource {}
+#[cfg(unix)]
 impl HasDisplayHandle for DisplaySource {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         unsafe { Ok(DisplayHandle::borrow_raw(self.0)) }
@@ -169,6 +176,7 @@ struct BackendChoice {
     backend: wgpu::Backends,
 }
 
+#[cfg(unix)]
 impl crate::app::RenderBackend {
     /// Auto intentionally tries OpenGL first: old Mesa/RADV X11 present
     /// paths (common on domestic systems) are often slower than GL here.
@@ -677,31 +685,17 @@ fn layer_texture(device: &wgpu::Device, width: u32, height: u32, label: &str) ->
     (texture, view)
 }
 
-#[cfg(unix)]
-fn create_presenter(
-    display: RawDisplayHandle,
-    window: RawWindowHandle,
+fn build_presenter(
+    instance: wgpu::Instance,
+    surface: wgpu::Surface<'static>,
+    order: &[BackendChoice],
+    probe: &[(u8, wgpu::Backends)],
     width: u32,
     height: u32,
-    preference: crate::app::RenderBackend,
+    reason: &str,
 ) -> Result<Presenter, String> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
-        flags: wgpu::InstanceFlags::default(),
-        memory_budget_thresholds: Default::default(),
-        backend_options: Default::default(),
-        display: Some(Box::new(DisplaySource(display))),
-    });
-    let surface = unsafe {
-        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: Some(display),
-            raw_window_handle: window,
-        })
-    }
-    .map_err(|error| format!("创建 GPU surface 失败：{error}"))?;
-
     let mut bits = 0u8;
-    for (bit, backend) in [(BACKEND_GL, wgpu::Backends::GL), (BACKEND_VULKAN, wgpu::Backends::VULKAN)] {
+    for &(bit, backend) in probe {
         let adapters = futures_lite::future::block_on(instance.enumerate_adapters(backend));
         if adapters.iter().any(|adapter| {
             adapter.get_info().device_type != wgpu::DeviceType::Cpu
@@ -710,11 +704,6 @@ fn create_presenter(
             bits |= bit;
         }
     }
-    let order = preference.order().map(|backend| BackendChoice {
-        name: if backend == wgpu::Backends::GL { "OpenGL" } else { "Vulkan" },
-        backend,
-    });
-    let reason = String::from("没有可用的 Vulkan/GL 适配器");
     for choice in order {
         let mut choice_reason = String::from("没有适配器");
         let adapters = futures_lite::future::block_on(instance.enumerate_adapters(choice.backend));
@@ -954,7 +943,85 @@ fn create_presenter(
         }
         log::info!("[GPU] {} 不可用：{}", choice.name, choice_reason);
     }
-    Err(reason)
+    Err(reason.to_string())
+}
+
+#[cfg(unix)]
+fn create_presenter(
+    display: RawDisplayHandle,
+    window: RawWindowHandle,
+    width: u32,
+    height: u32,
+    preference: crate::app::RenderBackend,
+) -> Result<Presenter, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+        flags: wgpu::InstanceFlags::default(),
+        memory_budget_thresholds: Default::default(),
+        backend_options: Default::default(),
+        display: Some(Box::new(DisplaySource(display))),
+    });
+    let surface = unsafe {
+        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(display),
+            raw_window_handle: window,
+        })
+    }
+    .map_err(|error| format!("创建 GPU surface 失败：{error}"))?;
+    let order = preference.order().map(|backend| BackendChoice {
+        name: if backend == wgpu::Backends::GL { "OpenGL" } else { "Vulkan" },
+        backend,
+    });
+    build_presenter(
+        instance,
+        surface,
+        &order,
+        &[(BACKEND_GL, wgpu::Backends::GL), (BACKEND_VULKAN, wgpu::Backends::VULKAN)],
+        width,
+        height,
+        "没有可用的 Vulkan/GL 适配器",
+    )
+}
+
+/// Create a transparent DirectComposition-backed wgpu surface for a Win32 HWND.
+///
+/// DXGI swapchains made directly from an HWND are always opaque. The overlay
+/// therefore uses wgpu's DirectComposition visual path, which accepts a
+/// premultiplied-alpha swapchain and composites it with the desktop.
+#[cfg(windows)]
+pub fn windows_presenter(hwnd: isize, width: u32, height: u32) -> Result<Presenter, String> {
+    let hwnd = std::num::NonZeroIsize::new(hwnd).ok_or("无效的 Windows 窗口")?;
+    let window_handle = RawWindowHandle::Win32(
+        raw_window_handle::Win32WindowHandle::new(hwnd),
+    );
+    let display_handle = RawDisplayHandle::Windows(
+        raw_window_handle::WindowsDisplayHandle::new(),
+    );
+    let mut backend_options = wgpu::BackendOptions::from_env_or_default();
+    backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::DX12,
+        flags: wgpu::InstanceFlags::default(),
+        memory_budget_thresholds: Default::default(),
+        backend_options,
+        display: None,
+    });
+    let surface = unsafe {
+        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(display_handle),
+            raw_window_handle: window_handle,
+        })
+    }
+    .map_err(|error| format!("创建 D3D12 surface 失败：{error}"))?;
+    build_presenter(
+        instance,
+        surface,
+        &[BackendChoice { name: "D3D12", backend: wgpu::Backends::DX12 }],
+        &[],
+        width,
+        height,
+        "没有可用的 D3D12 适配器",
+    )
 }
 
 #[cfg(unix)]
@@ -994,7 +1061,7 @@ pub fn requested() -> bool {
         .as_str()
     {
         "cpu" => return false,
-        "gpu" | "vulkan" | "gl" | "opengl" => return true,
+        "gpu" | "vulkan" | "gl" | "opengl" | "dx12" | "d3d12" => return true,
         _ => (),
     }
     !crate::app::load_render_compat()

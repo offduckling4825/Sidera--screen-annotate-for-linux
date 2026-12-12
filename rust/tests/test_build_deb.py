@@ -15,7 +15,7 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[2]
-VERSION = "3.3-Electro-rc.3"
+VERSION = "3.3-Electro-stable"
 
 
 def elf_fixture(machine, elf_class=2, byte_order=1, kind=2):
@@ -118,8 +118,9 @@ class BuildDebTests(unittest.TestCase):
                 ).strip()
                 self.assertEqual(control_arch, deb_arch)
                 dependencies = subprocess.check_output(["dpkg-deb", "-f", str(package), "Depends"], text=True)
+                recommends = subprocess.check_output(["dpkg-deb", "-f", str(package), "Recommends"], text=True)
                 self.assertIn("libc6 (>=", dependencies)
-                self.assertIn("python3", dependencies)
+                self.assertIn("python3", recommends)
                 unpacked = repo / "unpacked"
                 subprocess.run(["dpkg-deb", "-x", str(package), str(unpacked)], check=True)
                 installed = unpacked / "usr/bin/sidera"

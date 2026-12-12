@@ -737,9 +737,9 @@ impl X11 {
         false
     }
 
-    /// True when a mapped, non-minimised top-level window has this WM_CLASS.
-    pub fn has_visible_window_class(&self, class: &str) -> bool {
-        let target = class.to_ascii_lowercase();
+    /// True when a mapped, non-minimised top-level window has any of these WM_CLASS values.
+    pub fn has_visible_window_class(&self, classes: &[&str]) -> bool {
+        let targets: Vec<String> = classes.iter().map(|class| class.to_ascii_lowercase()).collect();
         let wm_state = match xproto::intern_atom(&self.conn, true, b"WM_STATE")
             .ok().and_then(|cookie| cookie.reply().ok()) {
             Some(reply) => reply.atom,
@@ -763,7 +763,7 @@ impl X11 {
                         .ok().and_then(|c| c.reply().ok());
                     if class_value.is_some_and(|reply| {
                         String::from_utf8_lossy(&reply.value).to_ascii_lowercase()
-                            .split('\0').any(|field| field == target)
+                            .split('\0').any(|field| targets.iter().any(|target| field == target))
                     }) {
                         return true;
                     }
@@ -1449,7 +1449,9 @@ impl crate::backend::Backend for X11Plat {
         self.x11.is_presentation_fullscreen(self.win)
     }
     fn avoid_window_active(&self) -> bool {
-        self.x11.has_visible_window_class("easinote")
+        // Seewo Whiteboard 5 and Sapientia whiteboard both take over the whole
+        // screen; keep the toolbar collapsed while either is visible.
+        self.x11.has_visible_window_class(&["easinote", "sapientia"])
     }
     fn presentation_foreground(&self) -> Option<bool> {
         Some(self.x11.is_wps_presentation_foreground())

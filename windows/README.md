@@ -16,6 +16,7 @@ Windows 10 x64 起步。Windows 平台代码、构建脚本、验收 VM 和打�
 - [x] Windows 进程扫描与进程屏蔽（NtSuspendProcess/NtResumeProcess，带崩溃恢复状态文件）
 - [x] 单显示器分辨率 / DPI 变化后重建覆盖层
 - [x] 原生 Windows 设置窗口（与 Linux 共用设置面板渲染与输入路径）
+- [x] wgpu D3D12 + DirectComposition 透明 GPU 合成；白板背景/网格/圆锥曲线走 shader，失败自动回退 tiny-skia
 - [x] WPS 放映前台 / 全屏判定（复用共享类名与标题分类）
 - [ ] 多显示器 / 混合 DPI、真实触摸设备验收
 - [ ] Win10 VM / 真机验收与安装包签名
@@ -141,7 +142,7 @@ windows/
 
 ## 移植路线
 
-1. **Win32 覆盖层骨架**：分层窗口、Per-Monitor DPI、置顶、点击穿透、GDI/DIB 渲染。
+1. **Win32 覆盖层骨架**：分层窗口、Per-Monitor DPI、置顶、点击穿透、GDI/DIB 渲染；GPU 路径使用独立 DComp 窗口，CPU 路径保留分层窗口回退。
 2. **共享核心**：把 `rust/src` 中可移植的 `app`、`paint`、`ui`、`gesture`、`wps`、`page_cache` 抽成 core 库复用，避免复制 1.6 万行。
 3. **输入**：鼠标、`WM_POINTER` 触摸、手掌触点尺寸、`SendInput` 翻页。
 4. **WPS**：HTTP 桥不变；Windows JS 加载项注册用 PowerShell 脚本，在 Win10 VM 实测。

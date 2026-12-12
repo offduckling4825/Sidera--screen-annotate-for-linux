@@ -1149,7 +1149,7 @@ pub fn collect_system_info(rt: &Rt, app: &App) -> String {
             _ => "橡皮",
         }
     ));
-    s.push_str(&format!("WPS 全屏: {}\n希沃白板避让: {}\n",
+    s.push_str(&format!("WPS 全屏: {}\n白板避让: {}\n",
         if app.wps_fullscreen { "是" } else { "否" }, if app.avoid_active { "是" } else { "否" }));
     s.push_str(&format!("WPS 联动: {}\n", if app.wps_connected { "已连接" } else { "未连接" }));
     s.push_str(&format!("WPS 模式: {}\n", if app.wps_test_mode { "测试（页码/跳页/开始）" } else { "默认（API 翻页 + 快捷键）" }));
@@ -3356,8 +3356,8 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
         }
     }
 
-    // Seewo Whiteboard 5: collapse the sidebar and keep it closed while the
-    // whiteboard window is visible; restoring is deliberate and immediate.
+    // Seewo Whiteboard 5 / Sapientia: collapse the sidebar and keep it closed
+    // while either whiteboard window is visible; restoring is deliberate and immediate.
     if t.last_avoid.elapsed() >= Duration::from_millis(500) {
         t.last_avoid = Instant::now();
         let avoid = rt.backend.avoid_window_active();
@@ -3365,10 +3365,10 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
             app.avoid_active = avoid;
             if avoid {
                 if !app.collapsed { collapse_sidebars(rt, app); }
-                crate::diag_log::info("希沃白板：已自动收起侧边栏");
+                crate::diag_log::info("白板避让：已自动收起侧边栏");
             } else {
                 if app.collapsed { expand_sidebars(rt, app); }
-                crate::diag_log::info("希沃白板：已恢复侧边栏");
+                crate::diag_log::info("白板避让：已恢复侧边栏");
             }
             apply_input_shape(rt, app);
             rt.redraw_full(app);
