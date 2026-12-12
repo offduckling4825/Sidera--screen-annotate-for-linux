@@ -371,8 +371,6 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
         icon_big,
         batching: std::cell::Cell::new(false),
         dirty: std::cell::RefCell::new(Vec::new()),
-        ink_scene: std::cell::Cell::new((false, i32::MIN)),
-        ink_epoch: std::cell::Cell::new(u64::MAX),
     };
     rt.backend.set_scale(scale);
     log::info!("[RENDER] {}", rt.backend.render_info());
@@ -583,7 +581,6 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        xp.poll_document_scroll(&rt, &mut app, &mut ip, wps_bridge.as_ref());
         // 1. X 事件
         loop {
             match x11.conn.poll_for_event() {

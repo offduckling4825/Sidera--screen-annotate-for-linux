@@ -17,8 +17,6 @@ use crate::text::Fonts;
 
 const TILE: u32 = 256;
 type Batch = Vec<Vec<u8>>;
-#[path = "gnome_scroll.rs"]
-pub(crate) mod scroll;
 
 fn packet(kind: u8, bytes: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(bytes.len() + 5);
@@ -151,18 +149,15 @@ struct GnomePlat {
     monitor: RefCell<Monitor>, transport: Transport,
     back: RefCell<Pixmap>, dirty: RefCell<BTreeSet<(u32, u32)>>,
     input: RefCell<(Vec<IRect>, bool)>, input_dirty: Cell<bool>,
-    scroll_rails: Cell<Option<[[i32; 4]; 2]>>,
-    wheel: scroll::Gesture,
     commands: RefCell<VecDeque<Value>>, fullscreen: Cell<bool>,
     wps_presentation: Cell<bool>,
     keyboard: bool, hotkey: bool,
 }
 impl GnomePlat {
     fn new(monitor: Monitor, transport: Transport, capabilities: &Value) -> Self {
-        Self { monitor: RefCell::new(monitor), transport, wheel: Default::default(),
+        Self { monitor: RefCell::new(monitor), transport,
             back: RefCell::new(Pixmap::new(1, 1).unwrap()), dirty: RefCell::new(BTreeSet::new()),
             input: RefCell::new((Vec::new(), false)), input_dirty: Cell::new(true),
-            scroll_rails: Cell::new(None),
             commands: RefCell::new(VecDeque::new()), fullscreen: Cell::new(false),
             wps_presentation: Cell::new(false),
             keyboard: capabilities["keyboard"] == true, hotkey: capabilities["hotkey"] == true }
@@ -180,7 +175,6 @@ impl GnomePlat {
         self.input_dirty.set(true);
         self.commands.borrow_mut().clear();
         self.wps_presentation.set(false);
-        self.wheel.cancel();
     }
     fn command(&self, mut value: Value) {
         let m = self.monitor.borrow(); value["generation"] = json!(m.generation); value["index"] = json!(m.index);
@@ -211,14 +205,6 @@ impl Backend for GnomePlat {
         true
     }
     fn set_text_input(&self, on: bool) { self.command(json!({"type":"text_input", "enabled":on})); }
-    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
-        let m = self.monitor.borrow();
-        self.wheel.target(&self.transport, m.generation, m.index)
-            .or_else(|| Some(Box::new(crate::linux_scroll::Document::open(false))))
-    }
-    fn set_scroll_rails(&self, rails: Option<[[i32; 4]; 2]>) {
-        if self.scroll_rails.replace(rails) != rails { self.input_dirty.set(true); }
-    }
     fn set_input_region(&self, rects: &[IRect], full: bool) {
         let old = self.input.borrow();
         let equal = old.1 == full && old.0.len() == rects.len() && old.0.iter().zip(rects).all(|(a,b)|
@@ -270,7 +256,7 @@ impl Backend for GnomePlat {
             let input = self.input.borrow();
             let rects: Vec<_> = input.0.iter().map(|r| [r.x,r.y,r.w,r.h]).collect();
             batch.push(control(&json!({"type":"input","generation":m.generation,"index":m.index,"full":input.1,
-                "rects":rects,"scrollRails":self.scroll_rails.get()})));
+                "rects":rects})));
         }
         for command in self.commands.borrow().iter() { batch.push(control(command)); }
         drop(dirty);
@@ -335,10 +321,6 @@ pub fn run(prepared: Prepared, fonts: Fonts, icon: Option<Pixmap>, icon_big: Opt
                 continue;
             }
             let Some(id) = value["id"].as_str() else { continue };
-            if let Some(output) = desktop.outputs.get(id) {
-                let backend = output.rt.backend.as_any().downcast_ref::<GnomePlat>().unwrap();
-                backend.wheel.receive(&value);
-            }
             let (x,y) = (value["x"].as_i64().unwrap_or(0).clamp(-32768,32768) as i32,
                 value["y"].as_i64().unwrap_or(0).clamp(-32768,32768) as i32);
             match kind {

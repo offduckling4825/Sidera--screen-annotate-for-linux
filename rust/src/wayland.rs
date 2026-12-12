@@ -448,24 +448,6 @@ impl Backend for WlPlat {
         self.union_dirty(x, y, pm.width() as i32, pm.height() as i32);
         self.frames.borrow_mut().mark(x, y, pm.width() as i32, pm.height() as i32);
     }
-    fn present_ink(&self, canvas: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
-        let sc = self.scale.get();
-        let px = ((x as f64) * sc).round() as i32;
-        let py = ((y as f64) * sc).round() as i32;
-        let pw = ((w as f64) * sc).round() as i32;
-        let ph = ((h as f64) * sc).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ink(canvas, px, py, pw, ph);
-        }
-    }
-    fn present_ui(&self, pm: &Pixmap, x: i32, y: i32) {
-        let sc = self.scale.get();
-        let px = ((x as f64) * sc).round() as i32;
-        let py = ((y as f64) * sc).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ui(pm, px, py);
-        }
-    }
     fn flush(&self) {
         if self.gpu_wanted && self.gpu.borrow().is_some() {
             let mut presenter = self.gpu.borrow_mut().take().unwrap();

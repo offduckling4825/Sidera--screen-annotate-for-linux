@@ -184,8 +184,6 @@ fn run() -> Result<(), String> {
         icon_big: sidera_core::ui_icons::app_icon(84),
         batching: Cell::new(false),
         dirty: RefCell::new(Vec::new()),
-        ink_scene: Cell::new((false, i32::MIN)),
-        ink_epoch: Cell::new(u64::MAX),
     };
 
     if let Ok(path) = std::env::var("SIDERA_RENDER_PNG") {

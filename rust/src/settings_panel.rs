@@ -42,7 +42,7 @@ fn both_backends(app:&App)->bool { app.render_backends.get() == 3 }
 
 fn count(app:&App)->usize {match app.settings_ui.tab {
     Tab::Appearance=>7,Tab::General=>7+usize::from(both_backends(app)),Tab::Addins=>3,Tab::About=>5,
-    Tab::Experimental=>3+usize::from(cfg!(unix) && app.document_scroll_enabled),
+    Tab::Experimental=>2,
 }}
 fn addins_notice_rect(app:&App)->Option<R> {
     if app.settings_ui.tab!=Tab::Addins {return None;}
@@ -90,13 +90,7 @@ pub fn controls(app:&App)->Vec<(SetHit,R)> {
             if let Some(r)=row(app,6){out.push((SetHit::ToolbarIconsOnly,r));}
         }
         Tab::Experimental=>{
-            if let Some(r)=row(app,0){out.push((SetHit::DocumentScroll,r));}
-            if let Some(r)=row(app,1){out.push((SetHit::PreviewCache,r));}
-            #[cfg(unix)]
-            if app.document_scroll_enabled && app.settings_ui.scroll_access.enabled!=Some(true)
-                && !app.settings_ui.scroll_access.busy() {
-                if let Some(r)=row(app,3){out.push((SetHit::EnableScrollAccess,r));}
-            }
+            if let Some(r)=row(app,0){out.push((SetHit::PreviewCache,r));}
         }
         Tab::General=>{
             let both = both_backends(app);
@@ -128,7 +122,7 @@ pub fn sliders(app:&App)->Vec<SliderDef> {
             (SliderId::Scale,3,0.5,1.4,app.sb_scale as f32,0.01,true),
             (SliderId::Position,4,0.0,100.0,value_input::position(app),1.0,false)],
         Tab::Experimental if app.preview_cache_enabled => vec![
-            (SliderId::PreviewPages,2,1.0,5.0,app.preview_cache_pages as f32,1.0,false)],
+            (SliderId::PreviewPages,1,1.0,5.0,app.preview_cache_pages as f32,1.0,false)],
         Tab::General=>vec![(SliderId::StartupDelay,1,5.0,20.0,app.startup_delay as f32,1.0,false),
             (SliderId::AutoExpand,2,1.0,20.0,app.sidebar_expand_minutes as f32,1.0,false),
             (SliderId::Threshold,3,20.0,260.0,app.large_touch_threshold as f32,10.0,false),
@@ -281,27 +275,10 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
                     toggle(ctx,app,r,ui::Control::Setting(SetHit::ToolbarIconsOnly),app.toolbar_icons_only);
                 }
                 (Tab::Experimental,0)=>{
-                    let detail=if r.w>=420 {"PPT 未联动且白板关闭时，拖动调速，松手停止"} else {"PPT 未联动且白板关闭时可用"};
-                    card(ctx,fonts,r,"长页面连续滚动",detail,62);
-                    toggle(ctx,app,r,ui::Control::Setting(SetHit::DocumentScroll),app.document_scroll_enabled);
-                },
-                (Tab::Experimental,1)=>{
                     let detail=if r.w>=460 {"当前页前后各保留几页原图，其余写入 ~/.cache/sidera/pages"} else {"保留前后页原图，其余写磁盘"};
                     card(ctx,fonts,r,"页面预览缓存",detail,86);
                     toggle(ctx,app,r,ui::Control::Setting(SetHit::PreviewCache),app.preview_cache_enabled);
                 },
-                #[cfg(unix)]
-                (Tab::Experimental,3)=>{
-                    let access=&app.settings_ui.scroll_access;
-                    let enabled=access.enabled==Some(true);
-                    let action=R {x:r.x+r.w-82,y:r.y+(r.h-32)/2,w:70,h:32};
-                    card(ctx,fonts,r,"系统辅助功能接口","供没有原生滚轮通道的桌面使用",86);
-                    if !enabled && !access.busy() {
-                        ui::surface(ctx,action,6.0,c(palette.surface),c(palette.control_border()));
-                    }
-                    let label=if access.busy() {"处理中…"} else if enabled {"已启用"} else {"启用"};
-                    ctx.text_center(fonts,action,label,13.0,c(if enabled {palette.muted}else{palette.text}));
-                }
                 (Tab::General,0)=>{card(ctx,fonts,r,"开机自动启动","登录桌面后启动",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::Autostart),app.settings_ui.autostart);},
                 (Tab::General,5)=>{card(ctx,fonts,r,"渲染兼容模式","关闭时优先 GPU，开启后仅 CPU；重启生效",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::GpuRender),app.render_compat);},
                 (Tab::General,6) if both_backends(app) => {

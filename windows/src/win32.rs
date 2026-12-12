@@ -1267,46 +1267,7 @@ impl Win32Plat {
     }
 }
 
-struct DocumentWheel { window: HWND, receiver: HWND, remainder: f64 }
-
-impl sidera_core::document_scroll::ScrollTarget for DocumentWheel {
-    fn clear_pending(&mut self) { self.remainder = 0.0; }
-
-    fn scroll_by(&mut self, pixels: f64) -> bool {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{IsChild, IsWindow};
-        unsafe {
-            if GetForegroundWindow() != self.window || IsWindow(self.receiver) == 0
-                || (self.receiver != self.window && IsChild(self.window, self.receiver) == 0) { return false; }
-            self.remainder -= pixels * (120.0 / 48.0);
-            let delta = self.remainder.trunc() as i16;
-            if delta == 0 { return true; }
-            self.remainder -= f64::from(delta);
-            let mut rect = std::mem::zeroed();
-            if GetWindowRect(self.receiver, &mut rect) == 0 { return false; }
-            let x = rect.left + (rect.right - rect.left) / 2;
-            let y = rect.top + (rect.bottom - rect.top) / 2;
-            let point = ((y as u16 as u32) << 16) | x as u16 as u32;
-            PostMessageW(self.receiver, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, point as isize) != 0
-        }
-    }
-}
-
 impl Backend for Win32Plat {
-    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn sidera_core::document_scroll::ScrollTarget>> {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
-        unsafe {
-            let window = GetForegroundWindow();
-            if window.is_null() || window == self.visual_hwnd || window == self.input_hwnd
-                || window == self.gpu_hwnd {
-                return None;
-            }
-            let mut info: GUITHREADINFO = std::mem::zeroed();
-            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-            let thread = GetWindowThreadProcessId(window, std::ptr::null_mut());
-            let receiver = if GetGUIThreadInfo(thread, &mut info) != 0 && !info.hwndFocus.is_null() { info.hwndFocus } else { window };
-            Some(Box::new(DocumentWheel { window, receiver, remainder: 0.0 }))
-        }
-    }
     fn set_text_input(&self, on: bool) {
         if self.text_input.replace(on) == on { return; }
         unsafe {
@@ -1374,26 +1335,6 @@ impl Backend for Win32Plat {
             }));
         }
         self.dirty.set(true);
-    }
-
-    fn present_ink(&self, canvas: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
-        let scale = self.scale.get();
-        let px = (x as f64 * scale).round() as i32;
-        let py = (y as f64 * scale).round() as i32;
-        let pw = (w as f64 * scale).round() as i32;
-        let ph = (h as f64 * scale).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ink(canvas, px, py, pw, ph);
-        }
-    }
-
-    fn present_ui(&self, pm: &Pixmap, x: i32, y: i32) {
-        let scale = self.scale.get();
-        let px = (x as f64 * scale).round() as i32;
-        let py = (y as f64 * scale).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ui(pm, px, py);
-        }
     }
 
     fn set_board(&self, board: Option<sidera_core::gpu::BoardUniforms>) {

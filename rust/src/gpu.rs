@@ -230,13 +230,10 @@ pub struct Presenter {
     quad_pipeline: wgpu::RenderPipeline,
     board_bind: wgpu::BindGroup,
     ink_bind: wgpu::BindGroup,
-    ui_bind: wgpu::BindGroup,
     quad_layout: wgpu::BindGroupLayout,
     board_buffer: wgpu::Buffer,
     ink: wgpu::Texture,
     ink_view: wgpu::TextureView,
-    ui: wgpu::Texture,
-    ui_view: wgpu::TextureView,
     width: u32,
     height: u32,
     board_on: bool,
@@ -463,70 +460,6 @@ impl Presenter {
         self.dirty = true;
     }
 
-    /// Upload only the changed part of the ink canvas. Coordinates are physical.
-    pub fn present_ink(&mut self, canvas: &Pixmap, x: i32, y: i32, w: i32, h: i32) {
-        if self.failed || self.error.load(Ordering::Relaxed) {
-            self.failed |= self.error.load(Ordering::Relaxed);
-            return;
-        }
-        let cw = canvas.width() as i32;
-        let ch = canvas.height() as i32;
-        let x0 = x.max(0);
-        let y0 = y.max(0);
-        let x1 = (x + w).min(self.width as i32).min(cw);
-        let y1 = (y + h).min(self.height as i32).min(ch);
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
-        let started = std::time::Instant::now();
-        self.upload_rect(
-            &self.ink,
-            canvas.data(),
-            canvas.width() as usize,
-            (x0 - x) as usize,
-            (y0 - y) as usize,
-            x0 as usize,
-            y0 as usize,
-            (x1 - x0) as usize,
-            (y1 - y0) as usize,
-        );
-        self.dirty = true;
-        if perf_enabled() {
-            log::info!("[PERF] ink upload {}x{} {:.2}ms", x1 - x0, y1 - y0, started.elapsed().as_secs_f64() * 1000.0);
-        }
-    }
-
-    /// Upload a tiny-skia UI damage region. Coordinates are physical pixels.
-    pub fn present_ui(&mut self, pm: &Pixmap, x: i32, y: i32) {
-        if self.failed || self.error.load(Ordering::Relaxed) || pm.width() == 0 || pm.height() == 0 {
-            self.failed |= self.error.load(Ordering::Relaxed);
-            return;
-        }
-        let x0 = x.max(0);
-        let y0 = y.max(0);
-        let x1 = (x + pm.width() as i32).min(self.width as i32);
-        let y1 = (y + pm.height() as i32).min(self.height as i32);
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
-        let started = std::time::Instant::now();
-        self.upload_rect(
-            &self.ui,
-            pm.data(),
-            pm.width() as usize,
-            (x0 - x) as usize,
-            (y0 - y) as usize,
-            x0 as usize,
-            y0 as usize,
-            (x1 - x0) as usize,
-            (y1 - y0) as usize,
-        );
-        self.dirty = true;
-        if perf_enabled() {
-            log::info!("[PERF] ui upload {}x{} {:.2}ms", x1 - x0, y1 - y0, started.elapsed().as_secs_f64() * 1000.0);
-        }
-    }
-
     pub fn resize(&mut self, width: u32, height: u32) -> bool {
         if width == 0 || height == 0 {
             return false;
@@ -551,7 +484,6 @@ impl Presenter {
 
     fn rebuild_canvas(&mut self) {
         let (ink, ink_view) = layer_texture(&self.device, self.width, self.height, "sidera-ink");
-        let (ui, ui_view) = layer_texture(&self.device, self.width, self.height, "sidera-ui");
         let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sidera-layer-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -571,11 +503,8 @@ impl Presenter {
             })
         };
         self.ink_bind = make_bind("sidera-ink-bind", &ink_view);
-        self.ui_bind = make_bind("sidera-ui-bind", &ui_view);
         self.ink = ink;
         self.ink_view = ink_view;
-        self.ui = ui;
-        self.ui_view = ui_view;
     }
 
 
@@ -881,7 +810,6 @@ fn build_presenter(
             });
 
             let (ink, ink_view) = layer_texture(&device, width, height, "sidera-ink");
-            let (ui, ui_view) = layer_texture(&device, width, height, "sidera-ui");
             let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("sidera-layer-sampler"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -901,7 +829,6 @@ fn build_presenter(
                 })
             };
             let ink_bind = make_bind("sidera-ink-bind", &ink_view);
-            let ui_bind = make_bind("sidera-ui-bind", &ui_view);
             let info = GpuInfo {
                 api: choice.name,
                 name: info.name.clone(),
@@ -920,13 +847,10 @@ fn build_presenter(
                 quad_pipeline,
                 board_bind,
                 ink_bind,
-                ui_bind,
                 quad_layout,
                 board_buffer,
                 ink,
                 ink_view,
-                ui,
-                ui_view,
                 width,
                 height,
                 board_on: false,

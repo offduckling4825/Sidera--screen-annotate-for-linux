@@ -969,7 +969,6 @@ pub struct X11Plat {
     input_refresh_pending: Cell<bool>,
     text_keyboard_grabbed: Cell<bool>,
     key_injector: RefCell<Option<crate::uinput::KeyInjector>>,
-    scroll_rail: RefCell<crate::gnome::scroll::CompatRail>,
     gpu_wanted: bool,
     backend_pref: crate::app::RenderBackend,
     gpu_tried: Cell<bool>,
@@ -1045,7 +1044,6 @@ impl X11Plat {
             input_refresh_pending: Cell::new(false),
             text_keyboard_grabbed: Cell::new(false),
             key_injector,
-            scroll_rail: Default::default(),
             gpu: RefCell::new(None),
             gpu_wanted,
             backend_pref,
@@ -1073,25 +1071,6 @@ impl X11Plat {
             }
             Err(reason) => {
                 log::info!("[GPU] X11 回退到 tiny-skia：{reason}");
-            }
-        }
-    }
-
-    pub fn poll_document_scroll(&self, rt: &crate::Rt, app: &mut crate::app::App,
-        ip: &mut crate::Ip, wps: Option<&crate::wps::WpsBridge>) {
-        if !self.refresh_input_regions { return; }
-        use crate::gnome::scroll::Contact;
-        let size = crate::backend::Backend::screen_size(self);
-        let events = self.scroll_rail.borrow_mut().poll(size);
-        for event in events {
-            let dragging = matches!(ip.pending_ui, Some(crate::ui::Control::DocumentScroll(_)));
-            match event {
-                Contact::Down(x,y) if matches!(crate::ui::control_at(app,x,y),Some(crate::ui::Control::DocumentScroll(_))) =>
-                    crate::on_press(rt,app,ip,wps,x,y,1),
-                Contact::Move(x,y) if dragging => crate::on_motion(rt,app,ip,x,y),
-                Contact::Up(x,y) if dragging => crate::on_release(rt,app,ip,wps,x,y,1),
-                Contact::Cancel if dragging => crate::cancel_input(rt,app,ip),
-                _ => {}
             }
         }
     }
@@ -1294,13 +1273,6 @@ fn fp_value(mask: &[u32], values: &[Fp3232], idx: u16) -> Option<f64> {
 }
 
 impl crate::backend::Backend for X11Plat {
-    fn set_scroll_rails(&self, rails: Option<[[i32; 4]; 2]>) {
-        if self.refresh_input_regions { self.scroll_rail.borrow_mut().geometry(rails); }
-    }
-    fn document_scroll_target(&self, free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
-        self.scroll_rail.borrow().target().or_else(|| Some(Box::new(
-            crate::linux_scroll::Document::open(free_pointer && !self.x11.is_xwayland))))
-    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1319,24 +1291,6 @@ impl crate::backend::Backend for X11Plat {
             gpu.present(pm, px, py);
         } else {
             let _ = self.x11.put_pixmap(self.render_win, self.render_gc, pm, px, py);
-        }
-    }
-    fn present_ink(&self, canvas: &tiny_skia::Pixmap, x: i32, y: i32, w: i32, h: i32) {
-        let sc = self.scale.get();
-        let px = ((x as f64) * sc).round() as i32;
-        let py = ((y as f64) * sc).round() as i32;
-        let pw = ((w as f64) * sc).round() as i32;
-        let ph = ((h as f64) * sc).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ink(canvas, px, py, pw, ph);
-        }
-    }
-    fn present_ui(&self, pm: &tiny_skia::Pixmap, x: i32, y: i32) {
-        let sc = self.scale.get();
-        let px = ((x as f64) * sc).round() as i32;
-        let py = ((y as f64) * sc).round() as i32;
-        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
-            gpu.present_ui(pm, px, py);
         }
     }
     fn flush(&self) {

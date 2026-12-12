@@ -246,7 +246,6 @@ pub struct App {
     pub sidebar_alpha: u8,
     pub fade_toolbar_during_show: bool,
     pub toolbar_icons_only: bool,
-    pub document_scroll_enabled: bool,
     /// Compatibility mode forces the tiny-skia CPU path. It is off by default;
     /// when off, startup prefers GPU and only falls back to CPU if needed.
     pub render_compat: bool,
@@ -256,13 +255,9 @@ pub struct App {
     pub render_backends: std::cell::Cell<u8>,
     /// True while the current frame is rendered through the GPU board path.
     pub gpu_board: std::cell::Cell<bool>,
-    /// Bumped whenever the CPU canvas changes; the GPU ink texture uses it to
-    /// decide whether a page-wide upload is actually needed.
-    pub canvas_epoch: std::cell::Cell<u64>,
     /// Experimental: keep the neighbouring pages raw in memory for fast preview.
     pub preview_cache_enabled: bool,
     pub preview_cache_pages: i32,
-    pub(crate) scroll_rail: crate::document_scroll::Rail,
     pub(crate) screenshot_feedback: crate::toolbar::ScreenshotFeedback,
     pub(crate) presentation_fade: crate::toolbar::PresentationFade,
     /// Main-thread deadline for the keyboard fallback when the add-in is too old
@@ -426,15 +421,12 @@ impl App {
             sidebar_alpha: DEFAULT_SIDEBAR_ALPHA,
             fade_toolbar_during_show: false,
             toolbar_icons_only: false,
-            document_scroll_enabled: false,
             render_compat: false,
             render_backend: RenderBackend::Auto,
             render_backends: std::cell::Cell::new(0),
             gpu_board: std::cell::Cell::new(false),
-            canvas_epoch: std::cell::Cell::new(0),
             preview_cache_enabled: false,
             preview_cache_pages: 3,
-            scroll_rail: Default::default(),
             screenshot_feedback: Default::default(),
             presentation_fade: Default::default(),
             wps_exit_deadline: 0,
@@ -493,7 +485,6 @@ impl App {
         ((self.screen_h as f64) * self.scale).round().max(1.0) as u32
     }
     fn rebuild_canvas(&mut self) {
-        self.touch_canvas();
         self.canvas = fit_pixmap(&self.canvas, self.canvas_w(), self.canvas_h());
         self.stroke_pts.clear();
         self.is_drawing = false;
@@ -565,13 +556,7 @@ impl App {
             && (self.wps_page_index > 0 || self.wps_page_total > 0))
     }
     pub fn sidebar_page_space(&self) -> i32 {
-        if self.sidebar_page_visible() || self.document_scroll_enabled { self.sb_page_h() + 6 } else { 0 }
-    }
-    pub(crate) fn wants_scroll_rail(&self) -> bool {
-        // Plain document reading keeps the wheel. When a WPS presentation window
-        // is in front (preparing or presenting) the rail shows pages and keys.
-        self.document_scroll_enabled && !self.whiteboard
-            && !(self.wps_debug && self.wps_connected && self.scroll_rail.ppt_foreground)
+        if self.sidebar_page_visible() { self.sb_page_h() + 6 } else { 0 }
     }
     pub(crate) fn page_preview_enabled(&self) -> bool {
         self.whiteboard || self.presentation_action == crate::ui::PresentationAction::End
@@ -652,10 +637,10 @@ impl App {
         Some((left.as_nanos() * u128::from(u8::MAX)).div_ceil(total.as_nanos()) as u8)
     }
 
-    /// Visual animations that need a frame even without input (rail morph and
-    /// the presentation fade). Sidebar/tool animations are queried separately.
+    /// Visual animations that need a frame even without input (the presentation
+    /// fade). Sidebar/tool animations are queried separately.
     pub fn animating(&self) -> bool {
-        self.scroll_rail.animating() || self.presentation_fade.animating()
+        self.presentation_fade.animating()
     }
 
     pub fn sidebar_expand_due(&self) -> bool {
@@ -687,10 +672,6 @@ impl App {
     }
     pub fn whiteboard_bg_color(&self) -> Color {
         whiteboard_bg(self.whiteboard_bg_index)
-    }
-
-    pub fn touch_canvas(&self) {
-        self.canvas_epoch.set(self.canvas_epoch.get().wrapping_add(1));
     }
 
     /// A theme switch only invalidates UI artwork, never canvas/undo/page caches.
@@ -788,7 +769,6 @@ impl App {
     }
     pub fn undo_last(&mut self) {
         self.invalidate_board_preview();
-        self.touch_canvas();
         if self.floating.is_some() {
             crate::selection::cancel(self);
             self.select_mode = false;
@@ -988,7 +968,6 @@ impl App {
     }
 
     pub fn load_page(&mut self, page: i32) {
-        self.touch_canvas();
         self.install_page(page, false);
     }
 
@@ -1119,7 +1098,6 @@ impl App {
     }
 
     pub fn clear_current_strokes(&mut self) {
-        self.touch_canvas();
         if self.floating.is_some() { crate::selection::commit(self); }
         self.stroke_pts.clear();
         if self.whiteboard {
@@ -1354,7 +1332,6 @@ fn parse_settings(app: &mut App, content: &str) {
             }
             "fadeToolbarDuringShow" => app.fade_toolbar_during_show = v == "1",
             "toolbarIconsOnly" => app.toolbar_icons_only = v == "1",
-            "documentScroll" => app.document_scroll_enabled = v == "1",
             "renderCompat" => app.render_compat = v == "1",
             "renderBackend" => app.render_backend = RenderBackend::from_key(v),
             // Old configs used gpuRender=1 for GPU. Migrate it only when the
@@ -1411,7 +1388,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1420,7 +1397,6 @@ fn serialize_settings(app: &App) -> String {
         app.sidebar_alpha,
         u8::from(app.fade_toolbar_during_show),
         u8::from(app.toolbar_icons_only),
-        u8::from(app.document_scroll_enabled),
         u8::from(app.render_compat),
         app.render_backend.key(),
         u8::from(app.preview_cache_enabled),
@@ -1837,16 +1813,13 @@ mod theme_tests {
         parse_settings(&mut app, "sidebarAlpha=123\nthemeAccent=#12AB34\n");
         assert!(!app.fade_toolbar_during_show);
         assert!(!app.toolbar_icons_only);
-        assert!(!app.document_scroll_enabled);
         for enabled in [true, false] {
             app.fade_toolbar_during_show = enabled;
             app.toolbar_icons_only = !enabled;
-            app.document_scroll_enabled = enabled;
             let mut loaded = App::new(Pixmap::new(10, 10).unwrap(), 10, 10);
             parse_settings(&mut loaded, &serialize_settings(&app));
             assert_eq!(loaded.fade_toolbar_during_show, enabled);
             assert_eq!(loaded.toolbar_icons_only, !enabled);
-            assert_eq!(loaded.document_scroll_enabled, enabled);
             assert_eq!(loaded.sidebar_alpha, 123);
             assert_eq!(loaded.theme.accent, app.theme.accent);
         }

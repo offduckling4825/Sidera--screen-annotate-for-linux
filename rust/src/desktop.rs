@@ -183,7 +183,6 @@ struct Controls {
     drawing_tools: bool, saved_drawing_tools: bool,
     page: i32, color: usize, pen: usize, eraser: usize, wps: bool, wps_test: bool, linked_show: bool,
     alpha: u8, scale: f64, fade_toolbar_during_show: bool, toolbar_icons_only: bool,
-    document_scroll_enabled: bool,
     sidebar_expand_minutes: u32,
     recent_colors: Vec<u32>,
     threshold: f64, erase_scale: i32,
@@ -201,7 +200,6 @@ impl Controls {
             wps: app.wps_debug, wps_test: app.wps_test_mode, alpha: app.sidebar_alpha, scale: app.sb_scale,
             fade_toolbar_during_show: app.fade_toolbar_during_show,
             toolbar_icons_only: app.toolbar_icons_only,
-            document_scroll_enabled: app.document_scroll_enabled,
             linked_show: app.wps_debug && app.wps_connected && app.wps_real_pos > 0,
             sidebar_expand_minutes: app.sidebar_expand_minutes,
             recent_colors: app.settings_ui.recent.clone(),
@@ -236,7 +234,6 @@ impl Controls {
         a.wps_debug = self.wps; a.wps_test_mode = self.wps_test;
         a.sidebar_alpha = self.alpha; a.sb_scale = self.scale;
         a.toolbar_icons_only = self.toolbar_icons_only;
-        a.document_scroll_enabled = self.document_scroll_enabled;
         if a.fade_toolbar_during_show != self.fade_toolbar_during_show {
             a.fade_toolbar_during_show = self.fade_toolbar_during_show;
             a.presentation_fade.reset();
@@ -277,8 +274,7 @@ impl Desktop {
             .and_then(|index| self.detached.remove(index)).map(|(_, app)| app);
         let app = saved.unwrap_or_else(|| App::new(Pixmap::new(1, 1).unwrap(), 1920, 1080));
         let rt = Rt { backend, fonts: self.fonts.clone(), icon: self.icon.clone(),
-            icon_big: self.icon_big.clone(), batching: Cell::new(true), dirty: RefCell::new(Vec::new()),
-            ink_scene: Cell::new((false, i32::MIN)), ink_epoch: Cell::new(u64::MAX) };
+            icon_big: self.icon_big.clone(), batching: Cell::new(true), dirty: RefCell::new(Vec::new()) };
         let mut output = Output { rt, app, ip: Ip::default(), timers: Timers::new(), launch_pending: self.starting };
         self.controls.apply(&mut output);
         output.app.hotkey_ok = output.rt.backend.grab_hotkey();
