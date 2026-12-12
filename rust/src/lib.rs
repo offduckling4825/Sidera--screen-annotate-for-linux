@@ -15,8 +15,6 @@ pub mod clear_history;
 pub mod conic;
 pub mod clipboard;
 pub mod diag_log;
-pub mod document_scroll;
-#[cfg(unix)] mod linux_scroll;
 pub mod gesture;
 pub mod gpu;
 pub mod launch;
@@ -216,7 +214,6 @@ pub struct Ip {
     pub last_touch_pos: (i32, i32),
     pub ignored_touch: HashSet<i32>,
     pub pending_ui: Option<ui::Control>,
-    document_drag: Option<document_scroll::Drag>,
     // A swipe can scroll a single-column rail that is taller than its display.
     sidebar_swipe_start: Option<(i32, i32)>,
     pub ui_touch: Option<i32>,
@@ -256,7 +253,6 @@ impl Default for Ip {
             last_touch_pos: (0, 0),
             ignored_touch: HashSet::new(),
             pending_ui: None,
-            document_drag: None,
             sidebar_swipe_start: None,
             ui_touch: None,
             rejected_touch: HashSet::new(),
@@ -287,13 +283,22 @@ impl Rt {
         let icon = if app.launch.active() { self.icon_big.as_ref() } else { self.icon.as_ref() };
         let gpu_board = app.whiteboard && self.backend.gpu_active();
         app.gpu_board.set(gpu_board);
+        app.render_backends.set(self.backend.available_backends());
         self.backend.set_board(if gpu_board {
             crate::gpu::BoardUniforms::from_app(app)
         } else {
             None
         });
-        if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y)
-        {
+        if self.backend.gpu_active() {
+            // Conservative compositor path: tiny-skia produces one region
+            // containing ink + UI (+ board annotations), then it is uploaded
+            // once. The split ink/UI textures are kept for later testing but
+            // must not take over until their partial uploads are proven on
+            // every X11/Wayland driver we support.
+            if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
+                self.backend.present(&pm, x, y);
+            }
+        } else if let Some(pm) = ui::render_region(app, &self.fonts, icon, x, y, x2 - x, y2 - y) {
             self.backend.present(&pm, x, y);
         }
     }
@@ -393,6 +398,13 @@ impl Rt {
     /// window takes over; sidebar previews are kept when the Appearance tab is
     /// visible).
     pub fn clear_overlay(&self, app: &App) {
+        if self.backend.gpu_active() {
+            if let Some(pm) = ui::render_region(app, &self.fonts, self.icon.as_ref(),
+                0, 0, app.screen_w, app.screen_h) {
+                self.backend.present(&pm, 0, 0);
+            }
+            return;
+        }
         if let Some(pm) = ui::render_region(app, &self.fonts, self.icon.as_ref(),
             0, 0, app.screen_w, app.screen_h) {
             self.backend.present(&pm, 0, 0);
@@ -494,14 +506,6 @@ fn rect_of(app: &App, r: R, pad: i32) -> Option<IRect> {
 }
 
 pub fn apply_input_shape(rt: &Rt, app: &App) {
-    let rails_visible = app.wants_scroll_rail() && !app.collapsed && !ui::sidebar_animating(app)
-        && !app.settings_open && !app.process_block_open && !app.settings_ui.modal()
-        && !app.confirm_quit && !app.show_diag && !app.show_input_group_prompt
-        && !app.avoid_active && !app.launch.active() && !dismiss_capture(app);
-    rt.backend.set_scroll_rails(rails_visible.then(|| [false, true].map(|right| {
-        let r = ui::scroll_hit_rect(app, right);
-        [r.x, r.y, r.w, r.h]
-    })));
     if app.settings_ui.window_size().is_some() {
         rt.set_input_region(&[], false);
         return;
@@ -1130,7 +1134,7 @@ pub fn collect_system_info(rt: &Rt, app: &App) -> String {
             _ => "橡皮",
         }
     ));
-    s.push_str(&format!("WPS 全屏: {}\n希沃白板避让: {}\n",
+    s.push_str(&format!("WPS 全屏: {}\n白板避让: {}\n",
         if app.wps_fullscreen { "是" } else { "否" }, if app.avoid_active { "是" } else { "否" }));
     s.push_str(&format!("WPS 联动: {}\n", if app.wps_connected { "已连接" } else { "未连接" }));
     s.push_str(&format!("WPS 模式: {}\n", if app.wps_test_mode { "测试（页码/跳页/开始）" } else { "默认（API 翻页 + 快捷键）" }));
@@ -1495,10 +1499,6 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             } else {
                 app.settings_ui.select(tab);
                 app.settings_page = 0;
-                #[cfg(unix)]
-                if tab == Tab::Experimental && app.document_scroll_enabled {
-                    app.settings_ui.scroll_access.request(false);
-                }
             }
         }
         SetHit::Theme(preference) => { save_theme_selection(app, ui_theme::Theme { preference, ..app.theme }); }
@@ -1515,16 +1515,6 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             app.toolbar_icons_only = !old;
             app::save_settings(app);
         }
-        SetHit::DocumentScroll => {
-            let old = app.document_scroll_enabled;
-            app.settings_ui.begin_toggle(ui::Control::Setting(hit), old);
-            app.document_scroll_enabled = !old;
-            #[cfg(unix)]
-            if !old { app.settings_ui.scroll_access.request(false); }
-            app::save_settings(app);
-            apply_input_shape(rt, app);
-            rt.redraw_full(app);
-        }
         SetHit::PreviewCache => {
             let old = app.preview_cache_enabled;
             app.settings_ui.begin_toggle(ui::Control::Setting(hit), old);
@@ -1533,23 +1523,28 @@ pub fn handle_settings_hit(rt: &Rt, app: &mut App, hit: SetHit) {
             app::save_settings(app);
             rt.redraw_full(app);
         }
-        #[cfg(unix)]
-        SetHit::EnableScrollAccess => {
-            if app.document_scroll_enabled { app.settings_ui.scroll_access.request(true); }
-        }
         SetHit::ResetSlider(id) => {
             apply_slider(app, id, id.default_value());
             app::save_settings(app);
             app.settings_ui.notify("已恢复默认值");
         }
         SetHit::GpuRender => {
-            app.gpu_render = !app.gpu_render;
+            app.render_compat = !app.render_compat;
             app::save_settings(app);
-            app.settings_ui.notify(if app.gpu_render {
-                "已开启，重启后生效"
+            app.settings_ui.notify(if app.render_compat {
+                "兼容模式已开启：重启后仅使用 CPU"
             } else {
-                "已关闭，重启后使用 CPU"
+                "兼容模式已关闭：重启后优先使用 GPU"
             });
+        }
+        SetHit::RenderBackend => {
+            app.render_backend = match app.render_backend {
+                crate::app::RenderBackend::Auto => crate::app::RenderBackend::OpenGl,
+                crate::app::RenderBackend::OpenGl => crate::app::RenderBackend::Vulkan,
+                crate::app::RenderBackend::Vulkan => crate::app::RenderBackend::Auto,
+            };
+            app::save_settings(app);
+            app.settings_ui.notify("渲染后端已切换，重启后生效");
         }
         SetHit::Autostart => {
             let old = ui::is_autostart();
@@ -1846,26 +1841,6 @@ pub fn on_press(
         .any(|right| ui::sidebar_input_rect(app, right).contains(x, y)) { return; }
     if let Some(control) = hit {
         if button != 1 || !ui::control_enabled(app, control) { return; }
-        if let ui::Control::DocumentScroll(right) = control {
-            // A tap can arrive before the next periodic foreground refresh.
-            // Consume that contact if the linked presentation just took focus.
-            if app.wps_debug && app.wps_connected && rt.wps_foreground() == Some(true) {
-                ip.pending_ui = Some(control);
-                return;
-            }
-            close_all_popups(rt, app);
-            let (centre, travel, height) = ui::scroll_thumb_geometry(app, right);
-            let mut drag = document_scroll::Drag::new(y, centre, travel, app.scroll_rail.thumb, height, Instant::now());
-            app.scroll_rail.begin(right);
-            app.scroll_rail.thumb = drag.position(y);
-            // The real-wheel path needs a click-through canvas (cursor mode).
-            drag.target = rt.backend.document_scroll_target(app.mode == 0);
-            ip.document_drag = Some(drag);
-            ip.pending_ui = Some(control);
-            app.press = None;
-            redraw_document_rails(rt, app);
-            return;
-        }
         if let ui::Control::Setting(SetHit::InspectorPage(delta))=control {
             if !settings_panel::inspector_can_page(app,&rt.fonts,delta) {return;}
         }
@@ -2225,82 +2200,7 @@ fn redraw_tool_tracks(rt: &Rt, app: &App) {
     }
 }
 
-fn redraw_document_rails(rt: &Rt, app: &App) {
-    if app.collapsed || app.avoid_active { return; }
-    for right in [false, true] {
-        let track = ui::scroll_track_rect(app, right);
-        let sidebar = ui::sidebar_rect(app, right);
-        rt.redraw(app, R { x: sidebar.x, w: sidebar.w, ..track }.with_paint_margin());
-    }
-}
-
-fn stop_document_drag(rt: &Rt, app: &mut App, ip: &mut Ip) {
-    if let Some(drag) = ip.document_drag.take() {
-        let notice = drag.notice;
-        drop(drag);
-        app.scroll_rail.release(Instant::now());
-        if let Some(r) = notice { rt.redraw(app,r.with_paint_margin()); }
-        redraw_document_rails(rt, app);
-    }
-}
-
-fn tick_document_scroll(rt: &Rt, app: &mut App, ip: &mut Ip, now: Instant) {
-    let slider = app.wants_scroll_rail();
-    if app.sidebar_page_visible() {
-        app.scroll_rail.last_page = ui::sidebar_page_numbers(app);
-    }
-    if !slider || app.collapsed || app.avoid_active || app.settings_open || app.process_block_open
-        || app.show_diag || app.show_input_group_prompt || app.confirm_quit || app.launch.active() {
-        // Retain pending_ui until lift so that the same contact cannot click the
-        // newly revealed page counter, navigate, or begin a whiteboard stroke.
-        stop_document_drag(rt, app, ip);
-    }
-    let mut dirty = app.scroll_rail.advance(slider, now);
-    if let Some(drag) = ip.document_drag.as_mut() {
-        let pixels = drag.distance(app.scroll_rail.thumb, now);
-        if pixels != 0.0 && !app.scroll_rail.unavailable {
-            if drag.target.as_mut().is_some_and(|target| target.scroll_by(pixels)) {
-                // Rotate the wheel; the easing happens in Rail::advance.
-                app.scroll_rail.phase_target =
-                    (app.scroll_rail.phase_target + pixels as f32 * 0.35)
-                        .rem_euclid(document_scroll::GROOVE);
-                dirty = true;
-            } else {
-                app.scroll_rail.unavailable = true;
-                #[cfg(unix)]
-                app.settings_ui.scroll_access.request(false);
-                if let Some(right) = app.scroll_rail.held {
-                    let r = ui::scroll_notice_rect(app, right);
-                    drag.notice = Some(r);
-                    rt.redraw(app,r.with_paint_margin());
-                }
-                dirty = true;
-            }
-        }
-    }
-    if dirty { redraw_document_rails(rt, app); }
-}
-
 pub fn on_motion(rt: &Rt, app: &mut App, ip: &mut Ip, x: i32, y: i32) {
-    if matches!(ip.pending_ui, Some(ui::Control::DocumentScroll(_))) {
-        if let Some(drag) = ip.document_drag.as_mut() {
-            if !app.wants_scroll_rail() {
-                stop_document_drag(rt, app, ip);
-            } else if (x, y) != (-1, -1) {
-                // A pointer crossing can arrive during a captured touch or mouse drag.
-                // The owner's release or the backend's explicit cancel ends the gesture.
-                let position = drag.position(y);
-                if position.signum() != app.scroll_rail.thumb.signum() || position == 0.0 {
-                    if let Some(target) = &mut drag.target { target.clear_pending(); }
-                }
-                if position != app.scroll_rail.thumb {
-                    app.scroll_rail.thumb = position;
-                    redraw_document_rails(rt, app);
-                }
-            }
-        }
-        return;
-    }
     if ip.wb_before.is_some_and(|(page, _, _)| !app.whiteboard || page != app.current_slide
         || !app.coord.is_some_and(|g| g.editing)) {
         ip.wb_before = None;
@@ -2582,13 +2482,6 @@ pub fn on_motion(rt: &Rt, app: &mut App, ip: &mut Ip, x: i32, y: i32) {
 }
 
 pub fn on_release(rt: &Rt, app: &mut App, ip: &mut Ip, wps: Option<&WpsBridge>, x: i32, y: i32, button: u8) {
-    if matches!(ip.pending_ui, Some(ui::Control::DocumentScroll(_))) {
-        if button == 1 {
-            ip.pending_ui = None;
-            stop_document_drag(rt, app, ip);
-        }
-        return;
-    }
     if button == 1 && (ip.dragging || matches!(ip.pending_ui, Some(ui::Control::Sidebar(..) | ui::Control::PageCount(_)))) {
         wake_toolbar(rt, app);
     }
@@ -2756,7 +2649,6 @@ pub fn on_release(rt: &Rt, app: &mut App, ip: &mut Ip, wps: Option<&WpsBridge>, 
 
 /// 触摸事件（X11 与 Wayland 共用）
 pub fn cancel_input(rt: &Rt, app: &mut App, ip: &mut Ip) {
-    stop_document_drag(rt, app, ip);
     if let Some((page, _, before)) = ip.wb_before {
         if app.whiteboard && page == app.current_slide && app.coord.is_some_and(|g| g.editing) {
             app.coord = Some(before);
@@ -3083,8 +2975,8 @@ fn tick_thumbnails(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     let page_picker::Source::Wps(epoch) = picker.source else { return };
     let page = picker.selected();
     if picker.dragging() { return; }
-    // With the experimental preview cache on, prefetch the neighbouring
-    // thumbnails while the picker is open; otherwise only the selected page.
+    // With the page cache on, prefetch the neighbouring thumbnails while the
+    // picker is open; otherwise only the selected page.
     let radius = if app.preview_cache_enabled { app.preview_cache_pages.clamp(1, 5) } else { 0 };
     let mut wanted: Vec<i32> = (page - radius..=page + radius)
         .filter(|p| *p >= 1 && *p <= picker.total)
@@ -3204,16 +3096,6 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
         app.settings_ui.toggle=None;
         rt.redraw_preferences(app, false);
     }
-    #[cfg(unix)]
-    if let Some(requested) = app.settings_ui.scroll_access.poll() {
-        if requested && app.settings_ui.scroll_access.enabled != Some(true) {
-            app.settings_ui.notify("未能启用系统辅助功能接口");
-        }
-        if app.settings_open { rt.redraw_preferences(app, false); }
-        if let Some(right) = app.scroll_rail.held.filter(|_| app.scroll_rail.unavailable) {
-            rt.redraw(app, ui::scroll_notice_rect(app, right).with_paint_margin());
-        }
-    }
     if app.settings_ui.toast_until>0 && now>=app.settings_ui.toast_until {
         app.settings_ui.toast_until=0;
         if app.settings_open {rt.redraw(app,ui::settings_rect(app));}
@@ -3237,7 +3119,6 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
         }
     }
     let wps_visible = t.foreground != Some(false);
-    app.scroll_rail.ppt_foreground = wps_visible;
     if update.connected || !wps_visible { t.unlinked_wps_fullscreen = false; }
     let jump_epoch = if app.wps_debug && wps_visible { wps_bridge.and_then(WpsBridge::jump_epoch) } else { None };
     let jump_changed = app.wps_can_jump != jump_epoch.is_some() || app.wps_deck_epoch != jump_epoch.unwrap_or(-1);
@@ -3344,8 +3225,8 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
         }
     }
 
-    // Seewo Whiteboard 5: collapse the sidebar and keep it closed while the
-    // whiteboard window is visible; restoring is deliberate and immediate.
+    // Seewo Whiteboard 5 / Sapientia: collapse the sidebar and keep it closed
+    // while either whiteboard window is visible; restoring is deliberate and immediate.
     if t.last_avoid.elapsed() >= Duration::from_millis(500) {
         t.last_avoid = Instant::now();
         let avoid = rt.backend.avoid_window_active();
@@ -3353,10 +3234,10 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
             app.avoid_active = avoid;
             if avoid {
                 if !app.collapsed { collapse_sidebars(rt, app); }
-                crate::diag_log::info("希沃白板：已自动收起侧边栏");
+                crate::diag_log::info("白板避让：已自动收起侧边栏");
             } else {
                 if app.collapsed { expand_sidebars(rt, app); }
-                crate::diag_log::info("希沃白板：已恢复侧边栏");
+                crate::diag_log::info("白板避让：已恢复侧边栏");
             }
             apply_input_shape(rt, app);
             rt.redraw_full(app);
@@ -3426,7 +3307,6 @@ pub fn tick_shared(rt: &Rt, app: &mut App, ip: &mut Ip,
     }
     tick_thumbnails(rt, app, wps_bridge);
     let presentation_frame = Instant::now();
-    tick_document_scroll(rt, app, ip, presentation_frame);
     if app.screenshot_feedback.advance_at(presentation_frame) && !app.collapsed {
         for right in [false, true] { rt.redraw_control(app, ui::Control::Sidebar(Btn::Screenshot, right)); }
     }

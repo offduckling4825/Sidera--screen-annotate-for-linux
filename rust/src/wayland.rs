@@ -297,6 +297,7 @@ pub struct WlPlat {
     dirty: Cell<Option<(i32, i32, i32, i32)>>, // 脏区域包围盒（物理）x0,y0,x1,y1
     input_dirty: Cell<bool>,
     gpu_wanted: bool,
+    backend_pref: crate::app::RenderBackend,
     gpu_tried: Cell<bool>,
     board: RefCell<Option<crate::gpu::BoardUniforms>>,
 }
@@ -361,7 +362,7 @@ impl WlPlat {
         if self.gpu_tried.replace(true) { return; }
         let display = self.conn.display().id().as_ptr();
         let surface = self.layer.wl_surface().id().as_ptr();
-        match crate::gpu::wayland_presenter(display.cast(), surface.cast(), width as u32, height as u32) {
+        match crate::gpu::wayland_presenter(display.cast(), surface.cast(), width as u32, height as u32, self.backend_pref) {
             Ok(presenter) => {
                 let (lw, lh) = self.logical.get();
                 log::info!(
@@ -586,6 +587,9 @@ impl Backend for WlPlat {
     }
     fn gpu_active(&self) -> bool {
         self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+    fn available_backends(&self) -> u8 {
+        crate::gpu::available_backends()
     }
     fn render_info(&self) -> String {
         match self.gpu.borrow().as_ref() {

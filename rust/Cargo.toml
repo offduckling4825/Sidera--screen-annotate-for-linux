@@ -1,6 +1,6 @@
 [package]
 name = "sidera"
-version = "3.3.0-Electro-rc.2"
+version = "3.3.0-Electro-stable"
 edition = "2021"
 description = "Sidera - screen annotation overlay (Rust, X11, layer-shell and GNOME Wayland)"
 license = "GPL-3.0-only"
@@ -24,9 +24,10 @@ memmap2 = "0.9"
 serde_json = "1"
 sha1 = "0.10"
 url = "2"
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "dx12", "vulkan", "gles", "wgsl"] }
 raw-window-handle = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
+futures-lite = "2"
 
 [target.'cfg(unix)'.dependencies]
 x11rb = { version = "0.13", features = ["shape", "shm", "xtest", "randr", "xinput", "allow-unsafe-code", "dl-libxcb"] }
@@ -43,7 +44,6 @@ evdev = "0.13.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
 zbus = "4"
 async-io = "2"
-futures-lite = "2"
 
 [target.'cfg(windows)'.dependencies]
 arboard = "3"
@@ -58,7 +58,10 @@ quick-xml = "0.41"
 
 [profile.release]
 opt-level = 2
-lto = true
-codegen-units = 1
+# Thin LTO + parallel codegen keeps classroom-machine builds practical while
+# still optimizing across crates. Fat LTO/codegen-units=1 made every small
+# source change take ~70 s on one core.
+lto = "thin"
+codegen-units = 4
 panic = "abort"
 strip = true

@@ -4,15 +4,10 @@ use std::rc::Rc;
 
 struct TestBackend {
     keys: Rc<Cell<usize>>,
-    document_pixels: Rc<Cell<f64>>,
     direct_keys: bool,
     foreground: Cell<Option<bool>>,
     fullscreen: Cell<bool>,
     input: RefCell<Vec<IRect>>,
-}
-struct RecordingScroll(Rc<Cell<f64>>);
-impl document_scroll::ScrollTarget for RecordingScroll {
-    fn scroll_by(&mut self, pixels: f64) -> bool { self.0.set(self.0.get()+pixels); true }
 }
 impl Backend for TestBackend {
     fn as_any(&self) -> &dyn std::any::Any { self }
@@ -20,9 +15,6 @@ impl Backend for TestBackend {
     fn present(&self, _: &Pixmap, _: i32, _: i32) {}
     fn set_input_region(&self, rects: &[IRect], _: bool) { *self.input.borrow_mut() = rects.to_vec(); }
     fn fake_key(&self, _: Key) { self.keys.set(self.keys.get() + 1); }
-    fn document_scroll_target(&self, _free_pointer: bool) -> Option<Box<dyn document_scroll::ScrollTarget>> {
-        Some(Box::new(RecordingScroll(self.document_pixels.clone())))
-    }
     fn start_presentation(&self) -> bool { self.keys.set(self.keys.get() + 1); true }
     fn can_inject_keys_without_prompt(&self) -> bool { self.direct_keys }
     fn screenshot(&self) -> Option<(Vec<u8>, u32, u32)> { None }
@@ -39,7 +31,7 @@ fn fixture_with_foreground(direct_keys: bool, foreground: Option<bool>) -> (Rt, 
     let keys = Rc::new(Cell::new(0));
     let rt = Rt {
         backend: Box::new(TestBackend {
-            keys: keys.clone(), document_pixels: Rc::default(), direct_keys, foreground: Cell::new(foreground),
+            keys: keys.clone(), direct_keys, foreground: Cell::new(foreground),
             fullscreen: Cell::new(false), input: RefCell::new(Vec::new()),
         }),
         fonts: Fonts::load(), icon: None, icon_big: None,
@@ -48,149 +40,6 @@ fn fixture_with_foreground(direct_keys: bool, foreground: Option<bool>) -> (Rt, 
     let mut app = App::new(Pixmap::new(100, 100).unwrap(), 100, 100);
     app.wps_test_mode = true;
     (rt, app, keys)
-}
-
-#[test]
-fn document_scroll_uses_the_foreground_document_and_consumes_the_whole_contact() {
-    for right in [false,true] {
-        let (rt,mut app,keys)=fixture(true);
-        let pixels=rt.backend.as_any().downcast_ref::<TestBackend>().unwrap().document_pixels.clone();
-        app.configure_geometry(1280,900,1.25);
-        let mut ip=Ip::default();
-        let now=Instant::now();
-        let old_page=app.current_slide;
-        let arrow=ui::sidebar_buttons(&app,right).into_iter().find(|(b,_)|*b==Btn::Next).unwrap().1;
-        assert_eq!(ui::control_at(&app,arrow.x+arrow.w/2,arrow.y+arrow.h/2),Some(ui::Control::Sidebar(Btn::Next,right)));
-        app.document_scroll_enabled=true;
-        tick_document_scroll(&rt,&mut app,&mut ip,now);
-        tick_document_scroll(&rt,&mut app,&mut ip,now+Duration::from_millis(220));
-        let r=ui::scroll_track_rect(&app,right);
-        let x=r.x+r.w/2;
-        let (centre,_,_)=ui::scroll_thumb_geometry(&app,right);
-        handle_touch(&rt,&mut app,&mut ip,None,7,x,centre,TouchKind::Begin,4.0);
-        let start=Instant::now();
-        tick_document_scroll(&rt,&mut app,&mut ip,start);
-        assert_eq!(pixels.get(),0.0);
-        handle_touch(&rt,&mut app,&mut ip,None,7,x,r.y+r.h,TouchKind::Update,4.0);
-        on_motion(&rt,&mut app,&mut ip,-1,-1);
-        handle_touch(&rt,&mut app,&mut ip,None,8,x,r.y,TouchKind::Begin,4.0);
-        handle_touch(&rt,&mut app,&mut ip,None,8,x,r.y,TouchKind::End,4.0);
-        tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(20));
-        let down=pixels.get();
-        assert!(down>20.0 && down<=28.1);
-        handle_touch(&rt,&mut app,&mut ip,None,7,x,r.y,TouchKind::Update,4.0);
-        tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(40));
-        assert!(pixels.get().abs()<0.1);
-        handle_touch(&rt,&mut app,&mut ip,None,7,x,centre,TouchKind::End,4.0);
-        let stopped=pixels.get();
-        tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_secs(1));
-        assert_eq!(pixels.get(),stopped);
-        assert_eq!(app.scroll_rail.thumb,0.0);
-        assert_eq!(app.current_slide,old_page);
-        assert!(app.page_picker.is_none() && !app.is_drawing && keys.get()==0);
-    }
-}
-
-#[test]
-fn document_scroll_morphs_for_ppt_and_whiteboard_and_never_converts_a_held_drag_to_a_click() {
-    let (rt,mut app,keys)=fixture(true);
-    app.configure_geometry(1280,900,1.0);
-    let mut ip=Ip::default();
-    let start=Instant::now();
-    app.document_scroll_enabled=true;
-    tick_document_scroll(&rt,&mut app,&mut ip,start);
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(200));
-    let r=ui::scroll_track_rect(&app,false);
-    let x=r.x+r.w/2;
-    on_press(&rt,&mut app,&mut ip,None,x,r.y+r.h-3,1);
-    app.wps_connected=true;
-    app.scroll_rail.ppt_foreground=true; // Linked before the first page report.
-    assert!(!app.wants_scroll_rail());
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(210));
-    assert!(ip.document_drag.is_none());
-    app.wps_page_index=3;app.wps_page_total=15;
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(285));
-    assert!(app.scroll_rail.mix>0.0 && app.scroll_rail.mix<1.0);
-    let partial=app.scroll_rail.mix;
-    app.scroll_rail.ppt_foreground=false; // WPS is still running behind a document.
-    assert!(app.wants_scroll_rail()); // Writer can take focus before PPT clears its cached page count.
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(285));
-    assert_eq!(partial,app.scroll_rail.mix);
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(500));
-    assert_eq!(app.scroll_rail.mix,1.0);
-    on_release(&rt,&mut app,&mut ip,None,x,r.y+r.h-3,1);
-    assert_eq!(keys.get(),0);
-    let focus = &rt.backend.as_any().downcast_ref::<TestBackend>().unwrap().foreground;
-    focus.set(Some(true));
-    on_press(&rt,&mut app,&mut ip,None,x,r.y+3,1);
-    assert!(ip.document_drag.is_none());
-    on_release(&rt,&mut app,&mut ip,None,x,r.y+3,1);
-    focus.set(Some(false));
-    on_press(&rt,&mut app,&mut ip,None,x,r.y+3,1);
-    app.toggle_whiteboard();
-    let page=app.current_slide;
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(510));
-    tick_document_scroll(&rt,&mut app,&mut ip,start+Duration::from_millis(720));
-    app.drawing_tools.advance_at(start+Duration::from_millis(720));
-    assert_eq!(app.scroll_rail.mix,0.0);
-    let badge=ui::sidebar_page_rect(&app,false);
-    on_release(&rt,&mut app,&mut ip,None,badge.x+badge.w/2,badge.y+badge.h/2,1);
-    assert!(app.page_picker.is_none() && app.current_slide==page);
-    assert_eq!(ui::control_at(&app,badge.x+badge.w/2,badge.y+badge.h/2),Some(ui::Control::PageCount(false)));
-    app.toggle_whiteboard();
-    assert!(app.wants_scroll_rail());
-}
-
-#[test]
-fn document_scroll_rate_is_linear_stops_at_centre_and_ignores_sleep_backlog() {
-    let now=Instant::now();
-    let mut drag=document_scroll::Drag::new(100,100,43.0,0.0,20,now);
-    assert_eq!(drag.position(102),0.0);
-    assert_eq!(drag.position(123),0.5);
-    assert_eq!(drag.position(77),-0.5);
-    assert_eq!(drag.position(1000),1.0);
-    assert_eq!(drag.distance(0.5,now+Duration::from_millis(20)),14.0);
-    assert!(drag.distance(1.0,now+Duration::from_secs(6))<=56.0);
-}
-
-#[test]
-fn document_scroll_settings_entry_is_reachable_in_short_and_narrow_windows() {
-    for (w,h) in [(320,240),(680,400),(1280,900)] {
-        let (rt,mut app,_)=fixture(false);
-        app.configure_geometry(w,h,1.0);
-        app.settings_open=true;
-        let tab=SetHit::Tab(settings_state::Tab::Experimental);
-        let nav=ui::settings_controls(&app);
-        for (key,r) in nav.iter().filter(|(k,_)| matches!(k,SetHit::Tab(_))) {
-            let cancel=nav.iter().find(|(k,_)|*k==SetHit::Quit).unwrap().1;
-            assert!(!cancel.contains(r.x+2,r.y+r.h-2));
-            assert_eq!(ui::control_at(&app,r.x+r.w/2,r.y+r.h/2),Some(ui::Control::Setting(*key)));
-        }
-        handle_settings_hit(&rt,&mut app,tab);
-        let (_,r)=ui::settings_controls(&app).into_iter().find(|(k,_)|*k==SetHit::DocumentScroll).unwrap();
-        let (x,y)=(r.x+r.w-20,r.y+r.h/2);
-        let mut ip=Ip::default();
-        on_press(&rt,&mut app,&mut ip,None,x,y,1);
-        on_release(&rt,&mut app,&mut ip,None,x,y,1);
-        assert!(app.document_scroll_enabled);
-        #[cfg(unix)]
-        {
-            // Model a completed read of the desktop setting without enabling
-            // accessibility on the machine running this test.
-            app.settings_ui.scroll_access = Default::default();
-            app.settings_ui.scroll_access.enabled = Some(false);
-            let layout = settings_panel::layout(&app);
-            // The accessibility row moved to index 3 when the preview cache row
-            // was added; open the page that contains it.
-            app.settings_page = (3 / layout.rows).min(layout.pages.saturating_sub(1));
-            let (_, r) = ui::settings_controls(&app).into_iter()
-                .find(|(key, _)| *key == SetHit::EnableScrollAccess).unwrap();
-            assert_eq!(ui::control_at(&app, r.x+r.w-42, r.y+r.h/2),
-                Some(ui::Control::Setting(SetHit::EnableScrollAccess)));
-            app.settings_ui.scroll_access.enabled = Some(true);
-            assert!(!ui::settings_controls(&app).iter().any(|(key, _)| *key == SetHit::EnableScrollAccess));
-        }
-    }
 }
 
 #[test]

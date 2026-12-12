@@ -737,9 +737,9 @@ impl X11 {
         false
     }
 
-    /// True when a mapped, non-minimised top-level window has this WM_CLASS.
-    pub fn has_visible_window_class(&self, class: &str) -> bool {
-        let target = class.to_ascii_lowercase();
+    /// True when a mapped, non-minimised top-level window has any of these WM_CLASS values.
+    pub fn has_visible_window_class(&self, classes: &[&str]) -> bool {
+        let targets: Vec<String> = classes.iter().map(|class| class.to_ascii_lowercase()).collect();
         let wm_state = match xproto::intern_atom(&self.conn, true, b"WM_STATE")
             .ok().and_then(|cookie| cookie.reply().ok()) {
             Some(reply) => reply.atom,
@@ -763,7 +763,7 @@ impl X11 {
                         .ok().and_then(|c| c.reply().ok());
                     if class_value.is_some_and(|reply| {
                         String::from_utf8_lossy(&reply.value).to_ascii_lowercase()
-                            .split('\0').any(|field| field == target)
+                            .split('\0').any(|field| targets.iter().any(|target| field == target))
                     }) {
                         return true;
                     }
@@ -969,8 +969,8 @@ pub struct X11Plat {
     input_refresh_pending: Cell<bool>,
     text_keyboard_grabbed: Cell<bool>,
     key_injector: RefCell<Option<crate::uinput::KeyInjector>>,
-    scroll_rail: RefCell<crate::gnome::scroll::CompatRail>,
     gpu_wanted: bool,
+    backend_pref: crate::app::RenderBackend,
     gpu_tried: Cell<bool>,
     board: RefCell<Option<crate::gpu::BoardUniforms>>,
 }
@@ -1007,7 +1007,13 @@ impl X11Plat {
         let _ = self.x11.conn.flush();
     }
 
-    pub fn new(x11: X11, win: Window, gc: Gcontext, gpu_wanted: bool) -> XResult<Self> {
+    pub fn new(
+        x11: X11,
+        win: Window,
+        gc: Gcontext,
+        gpu_wanted: bool,
+        backend_pref: crate::app::RenderBackend,
+    ) -> XResult<Self> {
         let refresh_input_regions = x11.uses_mutter_xwayland();
         let (render_win, render_gc) = if refresh_input_regions {
             if x11.argb_depth != 32 {
@@ -1038,9 +1044,9 @@ impl X11Plat {
             input_refresh_pending: Cell::new(false),
             text_keyboard_grabbed: Cell::new(false),
             key_injector,
-            scroll_rail: Default::default(),
             gpu: RefCell::new(None),
             gpu_wanted,
+            backend_pref,
             gpu_tried: Cell::new(false),
             board: RefCell::new(None),
         };
@@ -1059,31 +1065,12 @@ impl X11Plat {
             .ok()
             .and_then(|cookie| cookie.reply().ok());
         let _ = self.x11.conn.flush();
-        match crate::gpu::x11_presenter(self.render_win, width as u32, height as u32) {
+        match crate::gpu::x11_presenter(self.render_win, width as u32, height as u32, self.backend_pref) {
             Ok(presenter) => {
                 *self.gpu.borrow_mut() = Some(presenter);
             }
             Err(reason) => {
                 log::info!("[GPU] X11 回退到 tiny-skia：{reason}");
-            }
-        }
-    }
-
-    pub fn poll_document_scroll(&self, rt: &crate::Rt, app: &mut crate::app::App,
-        ip: &mut crate::Ip, wps: Option<&crate::wps::WpsBridge>) {
-        if !self.refresh_input_regions { return; }
-        use crate::gnome::scroll::Contact;
-        let size = crate::backend::Backend::screen_size(self);
-        let events = self.scroll_rail.borrow_mut().poll(size);
-        for event in events {
-            let dragging = matches!(ip.pending_ui, Some(crate::ui::Control::DocumentScroll(_)));
-            match event {
-                Contact::Down(x,y) if matches!(crate::ui::control_at(app,x,y),Some(crate::ui::Control::DocumentScroll(_))) =>
-                    crate::on_press(rt,app,ip,wps,x,y,1),
-                Contact::Move(x,y) if dragging => crate::on_motion(rt,app,ip,x,y),
-                Contact::Up(x,y) if dragging => crate::on_release(rt,app,ip,wps,x,y,1),
-                Contact::Cancel if dragging => crate::cancel_input(rt,app,ip),
-                _ => {}
             }
         }
     }
@@ -1286,13 +1273,6 @@ fn fp_value(mask: &[u32], values: &[Fp3232], idx: u16) -> Option<f64> {
 }
 
 impl crate::backend::Backend for X11Plat {
-    fn set_scroll_rails(&self, rails: Option<[[i32; 4]; 2]>) {
-        if self.refresh_input_regions { self.scroll_rail.borrow_mut().geometry(rails); }
-    }
-    fn document_scroll_target(&self, free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
-        self.scroll_rail.borrow().target().or_else(|| Some(Box::new(
-            crate::linux_scroll::Document::open(free_pointer && !self.x11.is_xwayland))))
-    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1327,6 +1307,9 @@ impl crate::backend::Backend for X11Plat {
     }
     fn gpu_active(&self) -> bool {
         self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+    fn available_backends(&self) -> u8 {
+        crate::gpu::available_backends()
     }
     fn render_info(&self) -> String {
         match self.gpu.borrow().as_ref() {
@@ -1420,7 +1403,9 @@ impl crate::backend::Backend for X11Plat {
         self.x11.is_presentation_fullscreen(self.win)
     }
     fn avoid_window_active(&self) -> bool {
-        self.x11.has_visible_window_class("easinote")
+        // Seewo Whiteboard 5 and Sapientia whiteboard both take over the whole
+        // screen; keep the toolbar collapsed while either is visible.
+        self.x11.has_visible_window_class(&["easinote", "sapientia"])
     }
     fn presentation_foreground(&self) -> Option<bool> {
         Some(self.x11.is_wps_presentation_foreground())

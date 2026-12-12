@@ -183,7 +183,6 @@ struct Controls {
     drawing_tools: bool, saved_drawing_tools: bool,
     page: i32, color: usize, pen: usize, eraser: usize, wps: bool, wps_test: bool, linked_show: bool,
     alpha: u8, scale: f64, fade_toolbar_during_show: bool, toolbar_icons_only: bool,
-    document_scroll_enabled: bool,
     sidebar_expand_minutes: u32,
     recent_colors: Vec<u32>,
     threshold: f64, erase_scale: i32,
@@ -201,7 +200,6 @@ impl Controls {
             wps: app.wps_debug, wps_test: app.wps_test_mode, alpha: app.sidebar_alpha, scale: app.sb_scale,
             fade_toolbar_during_show: app.fade_toolbar_during_show,
             toolbar_icons_only: app.toolbar_icons_only,
-            document_scroll_enabled: app.document_scroll_enabled,
             linked_show: app.wps_debug && app.wps_connected && app.wps_real_pos > 0,
             sidebar_expand_minutes: app.sidebar_expand_minutes,
             recent_colors: app.settings_ui.recent.clone(),
@@ -236,7 +234,6 @@ impl Controls {
         a.wps_debug = self.wps; a.wps_test_mode = self.wps_test;
         a.sidebar_alpha = self.alpha; a.sb_scale = self.scale;
         a.toolbar_icons_only = self.toolbar_icons_only;
-        a.document_scroll_enabled = self.document_scroll_enabled;
         if a.fade_toolbar_during_show != self.fade_toolbar_during_show {
             a.fade_toolbar_during_show = self.fade_toolbar_during_show;
             a.presentation_fade.reset();

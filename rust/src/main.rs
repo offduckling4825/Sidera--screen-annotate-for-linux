@@ -364,7 +364,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     process_block::set_daemon_enabled(app.process_block_enabled);
 
     let rt = Rt {
-        backend: Box::new(x11::X11Plat::new(x11, win, gc, sidera_core::gpu::requested())
+        backend: Box::new(x11::X11Plat::new(x11, win, gc, sidera_core::gpu::requested(), sidera_core::gpu::preferred_backend())
             .map_err(|e| format!("初始化 X11 覆盖层失败：{e}"))?),
         fonts,
         icon,
@@ -581,7 +581,6 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        xp.poll_document_scroll(&rt, &mut app, &mut ip, wps_bridge.as_ref());
         // 1. X 事件
         loop {
             match x11.conn.poll_for_event() {
