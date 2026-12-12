@@ -1,6 +1,6 @@
 # Sidera GNOME 原生扩展
 
-此扩展与当前 `custom` 分支的 Rust 版配合，为 GNOME Wayland 提供原生覆盖层。批注在 GNOME Shell 的 Clutter actor 中显示；不创建 X11 窗口，不依赖 XWayland 的输入区域刷新。已接入 WPS 放映时使用加载项 API，未接入时使用 Shell 虚拟键盘，不请求 RemoteDesktop / 共享桌面授权。
+此扩展与 Rust 版星罗配合，为 GNOME Wayland 提供原生覆盖层。批注在 GNOME Shell 的 Clutter actor 中显示，不创建 X11 窗口，也不依赖 XWayland 的输入区域刷新。已接入 WPS 放映时使用加载项 API，未接入时使用 Shell 虚拟键盘，不请求 RemoteDesktop / 共享桌面授权。
 
 当前已完成编译、语法、历史安装核对及隔离模块测试；**新版 GNOME 的完整桌面交互仍待用户验收**。元数据列出 GNOME 46–50，接口兼容按这些版本的上游源码处理；不能把版本声明或模拟测试当作逐版本实测通过。最新检查范围见 [复查报告](../../docs/audit/REVIEW_2026-10-24.md)。
 

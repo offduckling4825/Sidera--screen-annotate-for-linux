@@ -4,7 +4,7 @@
 
 ## 在哪里贡献
 
-- 当前定制开发以 `custom` 为基线，Pull Request 请面向 `custom`。
+- 从 `main` 创建短分支，Pull Request 请面向 `main`。分支命名、测试和合并方式见[协作约定](AGENTS.md)。
 - `rust/` 是本分支当前主要维护的实现；不要把 Rust 新行为直接描述为 C++ 版也已实现。
 - 普通错误、兼容性和体验建议请提交 [Issue](https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux/issues)。
 - 涉及漏洞、权限越界或敏感数据的问题，按 [SECURITY.md](SECURITY.md) 私密报告。
@@ -25,7 +25,7 @@
 在 Linux 上使用 Git、Rust / Cargo 和 C 编译工具。`rust-toolchain.toml` 固定 Rust 1.93.1；它是当前构建版本，不是已验证的最低 Rust 版本。
 
 ```sh
-git clone --branch custom https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux.git
+git clone --branch main https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux.git
 cd Sidera--screen-annotate-for-linux/rust
 cargo build --release --locked
 cargo check --tests --examples --locked
@@ -53,7 +53,7 @@ cargo check --tests --examples --locked
 
 当前三个打包入口由 `tools/deb_dependencies.py` 校验 ELF，并用 dpkg-shlibdeps 生成实际依赖。二进制本身无效（架构不符、没有动态依赖）时停止并保留已有包；主机缺少 dpkg 库清单（Arch/Fedora 等）时退回固定依赖并打印警告，该依赖未经实际二进制校验，正式发布仍应在目标架构的 Debian/Ubuntu 上重新打包。通过 `SIDERA_VERSION` 指定包版本；不能手工降低 libc 声明来伪装兼容。已发布 custom.29 的历史元数据与重建流程见[发布说明](docs/releases/2026-10-24-custom29.md)。
 
-容器脚本需要仓库外准备的 `amd64-sysroot/` 或 `aarch64-sysroot/`、匹配 Rust 工具链、bubblewrap；ARM64 还需要对应的 QEMU / binfmt 配置。这些材料不包含在 Git 仓库。更低系统库构建和 ARM64 均需独立验证后才能发布。
+Rust [容器脚本](rust/build_container.sh)使用 `amd64-sysroot/`、匹配的 Rust 工具链和 bubblewrap。交叉编译 ARM64 时，还需要 `aarch64-sysroot/` 和 `aarch64-unknown-linux-gnu` 标准库。请自行准备这些材料，在目标架构与所支持的系统库版本上独立验证后再发布。
 
 为已有 Release 补充 ARM64 时，也可使用[原生 ARM64 发布构建流程](docs/releases/ARM64.md)：应用源码固定到原 tag，在独立 ARM64 构建机编译和检查，不需要本地交叉编译环境。
 
@@ -69,6 +69,6 @@ PR 描述建议包含“问题与变化”“验证”“限制 / 升级步骤�
 
 ## 发布核对
 
-发布者应确认分支及提交、包内主程序来源、架构与系统库要求、扩展和加载项版本、源代码入口、许可证与 SHA256。验证未完成时发布为 **pre-release**，明确范围，不写成稳定版。CI 已配置 `custom` / `main` 的 push 和 PR；实际执行结果仍应逐次核对，本地检查不代表远程 CI 已通过。
+发布者应确认分支及提交、包内主程序来源、架构与系统库要求、扩展和加载项版本、源代码入口、许可证与 SHA256。验证未完成时发布为 **pre-release**，明确范围，不写成稳定版。[常规 CI](.github/workflows/ci.yml) 在推送到 `main` 或向 `main` 提交 PR 时运行。合并前请核对远程结果。
 
-新版本使用[双架构发布工作流](.github/workflows/release.yml)：推送 custom 版本标签或手动指定标签后，分别在原生 amd64 / ARM64 Ubuntu 22.04 上构建并运行隔离检查。工作流仅生成 artifact；核对两种架构的同源提交、测试结果及下载哈希后，再发布安装包、源码依赖归档与完整校验清单。不要只更新文件名或移动已发布标签。
+[双架构发布工作流](.github/workflows/release.yml)由 `v3.3-Electro*` 标签推送触发，也可手动指定已有标签。工作流分别使用 amd64 和 ARM64 运行器构建并执行隔离检查，生成供核对的构建产物。核对两种架构的同源提交、测试结果及下载哈希后，再发布安装包、源码依赖归档与完整校验清单。不要只更新文件名或移动已发布标签。

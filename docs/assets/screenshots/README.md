@@ -1,0 +1,16 @@
+# 历史界面截图
+
+[返回当前界面预览](../../../README.md#界面预览) · [早期界面渲染与主题预览](../preview/README.md)
+
+这里保留改版前首页引用的 6 张 GitHub 附件，以及仓库中各个时期的截图。两组图片来自不同时间，按钮位置、名称和可用功能可能有差异。
+
+| 场景 | 旧首页附件 | 仓库留存图片 |
+| --- | --- | --- |
+| 放映前 | [查看原图](https://github.com/user-attachments/assets/777ce3fc-e76c-4650-86ba-12a4c1845ea6) | [课件与工具栏](ppt-before-showing.png) |
+| 放映中 | [查看原图](https://github.com/user-attachments/assets/23399457-4d09-4afd-b9a3-729bf51b78a0) | [放映界面](ppt-showing.png) |
+| 偏好设置 | [查看原图](https://github.com/user-attachments/assets/b6ab9f3c-f849-404d-a841-e8c2cf8b5c58) | [设置面板](settings.png) |
+| 白板 | [查看原图](https://github.com/user-attachments/assets/17a05914-889d-45b5-87c9-c69d9774a3b3) | [白色背景](whiteboard-white.png) |
+| 绿板 | [查看原图](https://github.com/user-attachments/assets/8b295bf4-694a-4c36-b5d4-5155b4915447) | [墨绿背景](whiteboard-green.png) |
+| 选页 | [查看原图](https://github.com/user-attachments/assets/00dcb002-66d5-4af8-962d-00e2498fe1dc) | [页码拨轮](page-picker.png) |
+
+其他历史素材包括[展开的工具栏](sidebar-expanded.png)、[收起的工具栏](sidebar-collapsed.png)和[应用图标](sidera-icon.png)。
