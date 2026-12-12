@@ -239,6 +239,19 @@ test('successful poll commands still run while failed HTTP responses do not', as
   assert.deepEqual(f.commands, ['NEXT', 'PREV']);
 });
 
+test('a toolbar change without callbacks bypasses a pending state push and never tags a later poll', async () => {
+  const f = fixture();
+  f.tick();
+  f.view.Next = () => { f.state.pos++; };
+  f.context.bridgeCmd('NEXT');
+  assert.equal(f.message(1), 'COMMAND_OK NEXT');
+  assert.equal(f.message(2), 'EVENT SlideShowState pos=2 click=0 ready=0 nav=toolbar');
+  await f.answer(0);
+  f.state.pos++;
+  f.context.bridgePoll();
+  assert.equal(f.message(3), 'EVENT SlideShowState pos=3 click=0 ready=0');
+});
+
 test('exit uses the WPS API and reports failure when the API throws', () => {
   const f = fixture();
   f.context.bridgeCmd('EXIT');
