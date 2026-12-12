@@ -2,7 +2,7 @@
 # ============================================================
 # Rust 版 Sidera DEB 打包脚本
 #   用法: ./build_deb.sh [amd64|aarch64]
-#   产物: <repo>/rust/dist/sidera_3.3-Electro-rc.1_<amd64|arm64>.deb
+#   产物: <repo>/rust/dist/sidera_3.3-Electro-stable_<amd64|arm64>.deb
 #
 # 依赖：dpkg-dev（dpkg-deb）、binutils、python3
 #       默认用 dpkg-shlibdeps 从 ELF 推导运行依赖；主机缺少目标库清单时
@@ -28,10 +28,10 @@ case "$ARG" in
 esac
 
 PKG_NAME="sidera"
-# 注意：dpkg 要求 Version 以数字开头，故采用 "3.3-Electro-rc.1"；
-#       rc 在 Debian 版本比较中低于 stable，之后发 3.3-Electro-stable 会被视为升级。
+# 注意：dpkg 要求 Version 以数字开头，故采用 "3.3-Electro-stable"；
+#       rc 在 Debian 版本比较中低于 stable，从 rc.3 升级到 stable 会被视为升级。
 # 如需改版本只改这里即可。
-VERSION="${SIDERA_VERSION:-3.3-Electro-rc.1}"
+VERSION="${SIDERA_VERSION:-3.3-Electro-stable}"
 dpkg --validate-version "$VERSION" || exit 1
 [[ "$VERSION" != */* && "$VERSION" != *[[:space:]]* ]] || exit 1
 
@@ -80,7 +80,7 @@ fi
 
 # 固定兜底依赖：仅在无法从 ELF 推导时使用（例如 Arch/Fedora 主机上“容器编译 + 主机打包”）。
 # 它未经实际二进制校验；正式发布仍应在目标架构的 Debian/Ubuntu 上重新打包复核。
-FALLBACK_DEPENDS="libc6 (>= 2.30), libgcc-s1, python3"
+FALLBACK_DEPENDS="libc6 (>= 2.30), libgcc-s1"
 
 DEPS_ERR=""
 if [ -n "${SIDERA_DEB_DEPENDS:-}" ]; then
@@ -232,7 +232,7 @@ Priority: optional
 Architecture: ${DEB_ARCH}
 Maintainer: User <user@localhost>
 Depends: ${DEPENDS}
-Recommends: fonts-noto-cjk
+Recommends: fonts-noto-cjk, python3, libvulkan1, libegl1, libgles2
 Suggests: gnome-shell (>= 46), libglib2.0-bin, xdg-desktop-portal
 Description: Sidera 屏幕批注与白板
  支持触屏书写和擦除，可与 WPS 演示同步页码。

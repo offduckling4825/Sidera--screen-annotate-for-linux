@@ -47,7 +47,7 @@ pub(super) fn render(app: &App, fonts: &Fonts, picker: &PagePicker, page: i32, b
     let board_fonts = fonts.for_settings();
     if let Some(g) = guide {
         if let Some(extents) = coord_bounds(g, 0, 0, w, h) {
-            draw_coord_grid(fonts, &mut ctx, g, extents, !g.editing);
+            draw_coord_grid(fonts, &mut ctx, g, extents, !g.editing, true);
             draw_axis_ends(&mut ctx, &board_fonts, g, w, h);
             draw_coord_curve(&mut ctx, g, extents);
         }

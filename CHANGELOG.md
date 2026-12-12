@@ -1,5 +1,35 @@
 # 更新记录
 
+## 3.3-Electro-stable · 稳定版（2026-12-12）
+
+- 白板避让新增 `WM_CLASS=sapientia`：Sapientia 与希沃白板 5（`easinote`）可见时，都会自动收起侧边栏并禁止打开。
+- 诊断信息中的“希沃白板避让”改为“白板避让”，同时覆盖两类白板窗口。
+- Windows 版接入 wgpu：使用 D3D12 + DirectComposition 透明合成，白板背景、网格与圆锥曲线由 GPU 绘制；创建或呈现失败时自动回退 tiny-skia CPU。
+- 移除实验性“长页面连续滚动”及系统辅助功能接口：删除侧栏滚轮、文档滚动注入、GNOME 扩展滚动通道和相关设置，精简启动与输入路径。
+- 页面预览缓存改为默认开启，设置从“实验性功能”移到“常规”，仍可调整前后页数或关闭；旧 v3 配置中的关闭值会自动迁移为开启。
+- “实验性功能”页保留入口，目前为空白。
+- 删除 GPU 中未使用的 UI 分层纹理，GPU 只保留实际使用的合成纹理，减少显存占用。
+- 版本号改为 `3.3-Electro-stable`。
+
+## 3.3-Electro-rc.3 · 渲染路径修正（2026-12-11）
+
+- “渲染兼容模式”改为默认关闭：关闭时优先 GPU，开启后仅 CPU；旧 `gpuRender` 配置会自动迁移。
+- 新增 Vulkan / OpenGL 后端选择，启动时优先尝试 OpenGL；两者都可用时在“设置 → 常规”显示切换。
+- GPU 路径改为由 tiny-skia 合成整块脏区后上传单一纹理，避免分层纹理导致笔迹不可见。
+- 新增 `SIDERA_PERF=1` 分段计时，记录 UI 渲染、ink/UI 上传、交换链获取和 present 耗时。
+- 启动时记录各后端不可用原因，便于现场判断驱动或合成器限制。
+- 版本号改为 `3.3-Electro-rc.3`。
+
+## 3.3-Electro-rc.2 · 可选 wgpu 渲染（2026-12-10）
+
+- 新增可选 GPU 渲染：Linux 启动时按 Vulkan → OpenGL 探测，白板背景、坐标系网格与圆锥曲线由 wgpu 绘制；探测或 surface 失败时自动回退 tiny-skia CPU。
+- 笔迹、文字、工具栏、设置与页缓存仍由 tiny-skia 维护，GPU 只负责白板图形与合成上屏。
+- 「设置 → 常规」新增“渲染兼容模式”，默认开启；关闭后强制 CPU，重启生效。
+- 修复 Wayland 分数缩放（如 niri 1.5x）下 GPU 覆盖层被放大、鼠标与点击位置错位的问题。
+- 运行时仍只硬依赖 `libc6` 与 `libgcc-s1`；`libvulkan1`、`libegl1` 作为 DEB `Recommends` / Arch、RPM 可选依赖。
+- Windows 暂未接入，继续使用 tiny-skia；KX-7000 的 DX12/DComp 路径留待后续。
+- 版本号改为 `3.3-Electro-rc.2`。
+
 记录本仓库 `main` 分支的用户可见变化。上游发行版请查看[原项目](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)。
 
 ## 未发布 · 3.3-Electro-rc.1 页面预览与翻页体感（2026-12-08）

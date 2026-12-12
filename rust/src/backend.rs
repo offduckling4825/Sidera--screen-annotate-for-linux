@@ -34,21 +34,10 @@ pub trait Backend: 'static {
     fn present(&self, pm: &Pixmap, x: i32, y: i32);
     /// 设置输入区域；full=true 表示整屏可输入
     fn set_input_region(&self, rects: &[IRect], full: bool);
-    /// GNOME must leave the foreground document focused while these rails are held.
-    fn set_scroll_rails(&self, _rails: Option<[[i32; 4]; 2]>) {}
     /// 临时请求/释放文本键盘焦点（进程屏蔽输入框使用）。
     fn set_text_input(&self, _on: bool) {}
     /// 注入一次按键（翻页/退出）
     fn fake_key(&self, key: Key);
-    /// Capture the foreground document without moving the physical pointer.
-    /// `free_pointer` is true when the overlay is click-through at the pointer
-    /// (cursor mode); only then may the X11 backend warp it into the document.
-    fn document_scroll_target(&self, free_pointer: bool) -> Option<Box<dyn crate::document_scroll::ScrollTarget>> {
-        #[cfg(unix)]
-        { let _ = free_pointer; Some(Box::new(crate::linux_scroll::Document::open(false))) }
-        #[cfg(not(unix))]
-        { let _ = free_pointer; None }
-    }
     /// 用演示软件快捷键从当前页开始放映。false 表示当前后端无法注入。
     fn start_presentation(&self) -> bool { false }
     /// 当前后端能否直接注入按键，而不触发桌面远程控制授权。
@@ -90,4 +79,13 @@ pub trait Backend: 'static {
     }
     /// 把累积的脏区域上屏（Wayland 用，X11 即时上屏故默认空实现）
     fn flush(&self) {}
+    /// Whiteboard shader uniforms for the current frame. `None` means the CPU
+    /// tiny_skia board layer must be drawn instead.
+    fn set_board(&self, _board: Option<crate::gpu::BoardUniforms>) {}
+    /// True while this output has a working GPU presenter.
+    fn gpu_active(&self) -> bool { false }
+    /// Backend support bits: 1 = Vulkan, 2 = OpenGL.
+    fn available_backends(&self) -> u8 { 0 }
+    /// Human-readable renderer name for diagnostics.
+    fn render_info(&self) -> String { "CPU（tiny-skia）".into() }
 }

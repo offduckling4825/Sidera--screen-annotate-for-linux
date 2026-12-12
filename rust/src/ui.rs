@@ -80,12 +80,11 @@ pub enum SetHit {
     Theme(theme::Preference),
     ResetSlider(SliderId),
     Autostart,
+    GpuRender,
+    RenderBackend,
     FadeToolbarDuringShow,
     ToolbarIconsOnly,
-    DocumentScroll,
     PreviewCache,
-    #[cfg(unix)]
-    EnableScrollAccess,
     WpsRemove,
     WpsRegister,
     ProcessBlock,
@@ -157,7 +156,7 @@ pub enum Control {
     Picker(crate::settings_state::PickerHit),
     Sidebar(Btn, bool), Popup(PopupHit), Setting(SetHit),
     Slider(SliderId), Confirm(ConfirmHit), DiagClose,
-    PageCount(bool), DocumentScroll(bool), PagePicker(PagePickerHit), Whiteboard(WhiteboardControl),
+    PageCount(bool), PagePicker(PagePickerHit), Whiteboard(WhiteboardControl),
 }
 
 impl Control {
@@ -174,9 +173,6 @@ impl Control {
 }
 
 pub fn control_enabled(app: &App, control: Control) -> bool {
-    if matches!(control,Control::DocumentScroll(_)) {
-        return app.wants_scroll_rail() && app.scroll_rail.mix >= 0.75;
-    }
     if let Control::Process(hit)=control {
         let max=process_rows(app).len().saturating_sub(process_visible_rows(app));
         return match hit {
@@ -286,7 +282,6 @@ pub fn control_rect(app: &App, control: Control) -> Option<R> {
     match control {
         Control::Process(hit) if app.process_block_open => process_block_controls(app).into_iter().find(|(h,_)|*h==hit).map(|(_,r)|r),
         Control::PageCount(right) if app.sidebar_page_visible() && !app.collapsed => Some(sidebar_page_rect(app, right)),
-        Control::DocumentScroll(right) if app.wants_scroll_rail() && !app.collapsed => Some(scroll_track_rect(app, right)),
         Control::PagePicker(hit) if app.page_picker.is_some() => Some(page_picker_control_rect(app, hit)),
         Control::Sidebar(b, right) => sidebar_buttons(app, right).into_iter().find(|(k, _)| *k == b).map(|(_, r)| r),
         Control::Setting(hit) if app.settings_open => settings_controls(app).into_iter().find(|(k, _)| *k == hit).map(|(_, r)| r),
@@ -681,14 +676,7 @@ fn sidebar_control_at(app: &App, x: i32, y: i32) -> Option<Control> {
             return Some(Control::Sidebar(button, right));
         }
         let opening = app.drawing_tools.animating();
-        if !opening && app.document_scroll_enabled {
-            if scroll_hit_rect(app, right).contains(x, y)
-                && (app.wants_scroll_rail() || app.scroll_rail.mix > 0.25) {
-                return Some(Control::DocumentScroll(right));
-            }
-        }
         let buttons = expanded_sidebar_buttons(app, right).into_iter()
-            .filter(|(button, _)| !app.wants_scroll_rail() || !matches!(button, Btn::Prev | Btn::Next))
             .filter(|(button, _)| !opening || button.tool_mode().is_some())
             .map(|(button, rect)| (Control::Sidebar(button, right), rect));
         let page = (!opening && app.sidebar_page_visible()).then(|| (Control::PageCount(right), sidebar_page_rect(app, right)));
@@ -775,114 +763,6 @@ fn expanded_sidebar_buttons(app: &App, right: bool) -> Vec<(Btn, R)> {
 
 fn navigation_top(app: &App, pen: R) -> i32 {
     pen.y + pen.h + 6 + app.drawing_tools_height() + if app.sidebar_page_space() > 0 { 4 } else { 0 }
-}
-
-pub(crate) fn scroll_track_rect(app: &App, right: bool) -> R {
-    let pen = sidebar_pen_rect(app, right);
-    let gap = if app.sidebar_page_space() > 0 { 4 } else { 0 };
-    R { y: navigation_top(app, pen), h: 2 * pen.h + 6 + app.sidebar_page_space() - gap, ..pen }
-}
-
-pub(crate) fn scroll_hit_rect(app: &App, right: bool) -> R {
-    let bar = sidebar_rect(app, right);
-    let track = scroll_track_rect(app, right);
-    R { x: bar.x + 4, w: bar.w - 8, y: track.y - 2, h: track.h + 4 }
-}
-
-pub(crate) fn scroll_thumb_geometry(app: &App, right: bool) -> (i32, f32, i32) {
-    let r = scroll_track_rect(app, right);
-    let badge = page_counter_face(app, sidebar_page_rect(app, right));
-    let middle = badge.y + badge.h / 2;
-    let height = badge.h.clamp(14, 26);
-    let travel = (middle - r.y).min(r.y + r.h - middle) - height / 2 - 4;
-    (middle, travel.max(1) as f32, height)
-}
-
-pub(crate) fn scroll_notice_rect(app: &App, right: bool) -> R {
-    let track = scroll_track_rect(app, right);
-    let width = 180.min(app.screen_w.max(1));
-    let x = if right { track.x - width - 12 } else { track.x + track.w + 12 };
-    R { x: x.clamp(0,app.screen_w-width), y: (track.y+track.h/2-16).clamp(0,(app.screen_h-32).max(0)), w:width,h:32 }
-}
-
-fn draw_scroll_navigation(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) {
-    let r = scroll_track_rect(app, right);
-    let badge = page_counter_face(app, sidebar_page_rect(app, right));
-    let (middle, _travel, _height) = scroll_thumb_geometry(app, right);
-    let blend = app.scroll_rail.mix;
-    let area = R { x: r.x.min(badge.x), w: r.w.max(badge.w), ..r };
-    let palette = ctx.palette;
-    let cx = (r.x + r.w / 2) as f32;
-    let radius = ((r.w as f32) * 0.30).min(12.0);
-    // The track belongs to the scroll mode only. In presentation and whiteboard
-    // mode the page badge and the two keys are separate buttons, without the
-    // rail that used to visually stitch them together.
-    draw_with_opacity(app, ctx, area, blend, |ctx| {
-        surface(ctx, r, radius, c(palette.surface), c(palette.control_border()));
-        ctx.stroke_line((cx, (r.y + 11) as f32),(cx, (r.y + r.h - 11) as f32),alpha(palette.muted,84),1.4);
-        for (y, sign) in [(r.y + 10, -1.0), (r.y + r.h - 10, 1.0)] {
-            let y = y as f32;
-            ctx.stroke_polyline(&[(cx-3.5,y),(cx,y+sign*3.0),(cx+3.5,y)],c(palette.muted),1.5,false);
-        }
-        // Fixed vertical wheel: only the grooves rotate, so the control reads as
-        // a scroll wheel instead of a thumb sliding along a rail.
-        let diameter = (r.w as f32 - 6.0).clamp(19.0, 46.0);
-        let height = (diameter * 2.00).min((r.h as f32 - 40.0).max(diameter));
-        let wheel = R {
-            x: (cx - diameter / 2.0).round() as i32,
-            y: middle - (height / 2.0).round() as i32,
-            w: diameter.round() as i32,
-            h: height.round() as i32,
-        };
-        let held = app.scroll_rail.held == Some(right);
-        let fill = if held { palette.accent_light } else { palette.paper };
-        let border = if held { palette.accent } else { palette.control_border() };
-        // Capsule: a wheel seen from the side, not a slider thumb.
-        surface(ctx, wheel, diameter / 2.0, c(fill), c(border));
-        let cy = (wheel.y + wheel.h / 2) as f32;
-        if held && app.scroll_rail.unavailable {
-            icons::draw(ctx, Glyph::Info, cx - 7.0, cy - 7.0, 14.0, c(palette.muted), c(palette.muted));
-        } else {
-            let cap = diameter / 2.0;
-            let top = wheel.y as f32 + cap;
-            let bottom = (wheel.y + wheel.h) as f32 - cap;
-            let (left, right) = (wheel.x as f32 + 3.0, (wheel.x + wheel.w) as f32 - 3.0);
-            // Quiet side shading gives the cylinder volume without a gradient.
-            for x in [left - 0.6, right + 0.6] {
-                ctx.stroke_line((x, top), (x, bottom), alpha(palette.muted, 55), 1.0);
-            }
-            let spacing = crate::document_scroll::GROOVE;
-            let phase = app.scroll_rail.phase.rem_euclid(spacing);
-            let bow = (diameter * 0.055).clamp(0.8, 2.2);
-            let mut base = top + phase - spacing;
-            while base < bottom + spacing {
-                if base > top - 1.0 && base < bottom + 1.0 {
-                    let mut points = Vec::with_capacity(9);
-                    for i in 0..=8 {
-                        let t = i as f32 / 8.0;
-                        let x = left + (right - left) * t;
-                        let y = base + bow * (std::f32::consts::PI * t).sin();
-                        points.push((x, y));
-                    }
-                    ctx.stroke_polyline(&points, alpha(palette.muted, 130), 1.3, false);
-                }
-                base += spacing;
-            }
-            // Centre grip mark: the wheel's "axle".
-            ctx.stroke_line((cx - diameter * 0.20, cy), (cx + diameter * 0.20, cy), c(palette.accent), 2.4);
-        }
-    });
-    // Presentation / preparing: the page badge and its keys replace the wheel.
-    // The wheel and the paging keys never share the rail.
-    draw_with_opacity(app, ctx, area, 1.0 - blend, |ctx| {
-        let btn = app.sb_btn();
-        let shift = (blend * btn as f32 * 0.18).round() as i32;
-        draw_btn(app,fonts,ctx,Btn::Prev,right,R {y:r.y+shift,h:btn,..r});
-        draw_btn(app,fonts,ctx,Btn::Next,right,R {y:r.y+r.h-btn-shift,h:btn,..r});
-        let thumb = R { x: r.x + (r.w - badge.w) / 2, y: middle - badge.h / 2, w: badge.w, h: badge.h };
-        let numbers = if app.sidebar_page_visible() { sidebar_page_numbers(app) } else { app.scroll_rail.last_page };
-        draw_page_face(app,fonts,ctx,right,thumb,numbers);
-    });
 }
 
 fn drawing_tool_buttons(app: &App, right: bool) -> impl Iterator<Item = (Btn, R, i32)> {
@@ -1012,6 +892,7 @@ use eraser_palette::{draw_eraser_popup, eraser_controls};
 mod whiteboard;
 #[path = "ui/whiteboard_preview.rs"]
 mod whiteboard_preview;
+#[allow(unused_imports)]
 pub use whiteboard::{direction_menu_rect, selection_bar_rect, whiteboard_bar_rect,
     whiteboard_edit_bar_rect, whiteboard_hit, whiteboard_ui_contains};
 use whiteboard::draw_whiteboard_controls;
@@ -1025,7 +906,7 @@ pub(crate) fn whiteboard_value_rect(app: &App, field: crate::conic::Parameter) -
     whiteboard::control_bounds(app, WhiteboardControl::Value(field))
 }
 
-fn board_palette(app: &App) -> theme::Palette {
+pub(crate) fn board_palette(app: &App) -> theme::Palette {
     let preference = if app.whiteboard_bg_index == 0 { theme::Preference::Dark } else { theme::Preference::Light };
     theme::Theme { preference, ..app.theme }.palette()
 }
@@ -1384,7 +1265,7 @@ fn build_coord_layer(app: &App, fonts: &Fonts, key: CoordLayerKey, coord: crate:
     pm.fill(app.whiteboard_bg_color());
     let mut ctx = Ctx { palette: key.palette, pm: &mut pm, tr: Transform::from_scale(sc, sc) };
     if let Some(bounds) = coord_bounds(&coord, 0, 0, app.screen_w, app.screen_h) {
-        draw_coord_grid(fonts, &mut ctx, &coord, bounds, key.show_labels);
+        draw_coord_grid(fonts, &mut ctx, &coord, bounds, key.show_labels, true);
         draw_axis_ends(&mut ctx, &fonts.for_settings(), &coord, app.screen_w, app.screen_h);
     }
     Some(pm)
@@ -1417,6 +1298,33 @@ pub fn render_region(
     w: i32,
     h: i32,
 ) -> Option<Pixmap> {
+    render_region_inner(app, fonts, icon, x, y, w, h, false)
+}
+
+/// Draw only toolbars, panels, labels and selection feedback. Ink and the
+/// whiteboard board are uploaded separately when the GPU path is active.
+pub fn render_ui_region(
+    app: &App,
+    fonts: &Fonts,
+    icon: Option<&Pixmap>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) -> Option<Pixmap> {
+    render_region_inner(app, fonts, icon, x, y, w, h, true)
+}
+
+fn render_region_inner(
+    app: &App,
+    fonts: &Fonts,
+    icon: Option<&Pixmap>,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    ui_only: bool,
+) -> Option<Pixmap> {
     let palette = app.palette();
     let x = x.max(0);
     let y = y.max(0);
@@ -1441,27 +1349,40 @@ pub fn render_region(
 
     // 背景 + 网格缓存；圆锥曲线每帧实时绘制，便于编辑时只更新曲线。
     if app.whiteboard {
-        let mut cached = false;
-        if let Some(coord) = app.coord {
-            let key = coord_layer_key(app, coord);
-            let mut cache = app.coord_layer.borrow_mut();
-            if cache.as_ref().is_none_or(|layer| layer.key != key) {
-                *cache = build_coord_layer(app, fonts, key, coord)
-                    .map(|pixmap| CoordLayer { key, pixmap });
+        if app.gpu_board.get() || ui_only {
+            // The background, grid and conic section are drawn by wgpu. Only
+            // the labels, axis ends and handles stay on the CPU layer.
+            if let Some(coord) = &app.coord {
+                if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
+                    let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
+                    draw_coord_grid(fonts, &mut ctx, coord, bounds, !coord.editing, false);
+                    ctx.tr = tr;
+                    draw_axis_ends(&mut ctx, &fonts.for_settings(), coord, app.screen_w, app.screen_h);
+                }
             }
-            if let Some(layer) = cache.as_ref() {
-                let dx = -((x as f32) * sc).round() as i32;
-                let dy = -((y as f32) * sc).round() as i32;
-                pm.draw_pixmap(dx, dy, layer.pixmap.as_ref(),
-                    &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
-                cached = true;
+        } else {
+            let mut cached = false;
+            if let Some(coord) = app.coord {
+                let key = coord_layer_key(app, coord);
+                let mut cache = app.coord_layer.borrow_mut();
+                if cache.as_ref().is_none_or(|layer| layer.key != key) {
+                    *cache = build_coord_layer(app, fonts, key, coord)
+                        .map(|pixmap| CoordLayer { key, pixmap });
+                }
+                if let Some(layer) = cache.as_ref() {
+                    let dx = -((x as f32) * sc).round() as i32;
+                    let dy = -((y as f32) * sc).round() as i32;
+                    pm.draw_pixmap(dx, dy, layer.pixmap.as_ref(),
+                        &tiny_skia::PixmapPaint::default(), Transform::identity(), None);
+                    cached = true;
+                }
             }
-        }
-        if !cached { pm.fill(app.whiteboard_bg_color()); }
-        if let Some(coord) = &app.coord {
-            if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
-                let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
-                draw_coord_curve(&mut ctx, coord, bounds);
+            if !cached { pm.fill(app.whiteboard_bg_color()); }
+            if let Some(coord) = &app.coord {
+                if let Some(bounds) = coord_bounds(coord, 0, 0, app.screen_w, app.screen_h) {
+                    let mut ctx = Ctx { palette: board_palette(app), pm: &mut pm, tr };
+                    draw_coord_curve(&mut ctx, coord, bounds);
+                }
             }
         }
     }
@@ -1476,14 +1397,16 @@ pub fn render_region(
     } else {
         tiny_skia::PixmapPaint { blend_mode: tiny_skia::BlendMode::Source, ..Default::default() }
     };
-    pm.draw_pixmap(
-        -((x as f32) * sc).round() as i32,
-        -((y as f32) * sc).round() as i32,
-        app.canvas.as_ref(),
-        &canvas_paint,
-        Transform::identity(),
-        None,
-    );
+    if !ui_only {
+        pm.draw_pixmap(
+            -((x as f32) * sc).round() as i32,
+            -((y as f32) * sc).round() as i32,
+            app.canvas.as_ref(),
+            &canvas_paint,
+            Transform::identity(),
+            None,
+        );
+    }
     if app.whiteboard {
         if let Some(sel) = &app.floating {
             let dx = sel.x - ((x as f32) * sc).round() as i32;
@@ -1589,12 +1512,6 @@ pub fn render_region(
             }
         }
 
-        if let Some(right) = app.scroll_rail.held.filter(|_| app.scroll_rail.unavailable && app.wants_scroll_rail() && !app.collapsed) {
-            let r = scroll_notice_rect(app,right);
-            surface(&mut ctx,r,7.0,c(palette.paper),c(palette.control_border()));
-            let notice = "当前窗口无法接收滚动";
-            ctx.text_center(fonts,r,notice,13.0,c(palette.text));
-        }
         if app.pen_popup_visible {
             draw_pen_popup(app, fonts, &mut ctx);
         }
@@ -1712,13 +1629,10 @@ fn draw_launch_sidebar(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool) {
     draw_launch_piece(app, ctx, target, visible, tool_track_rect(app, right).with_paint_margin(),
         |local| draw_tool_track(app, fonts, local, right));
     for (button, r) in expanded_sidebar_buttons(app, right) {
-        if button.tool_mode().is_some() || (app.document_scroll_enabled && matches!(button, Btn::Prev | Btn::Next)) { continue; }
+        if button.tool_mode().is_some() { continue; }
         draw_launch_piece(app, ctx, target, visible, r, |local| draw_btn(app, fonts, local, button, right, r));
     }
-    if app.document_scroll_enabled {
-        draw_launch_piece(app, ctx, target, visible, scroll_track_rect(app, right).with_paint_margin(),
-            |local| draw_scroll_navigation(app, fonts, local, right));
-    } else if app.sidebar_page_visible() {
+    if app.sidebar_page_visible() {
         draw_launch_piece(app, ctx, target, visible, sidebar_page_rect(app, right),
             |local| draw_sidebar_pages(app, fonts, local, right));
     }
@@ -1735,13 +1649,12 @@ fn draw_sidebar(app: &App, fonts: &Fonts, ctx: &mut Ctx, right: bool, progress: 
         draw_sidebar_shell(app, &mut moving, sb, held);
         draw_tool_track(app, fonts, &mut moving, right);
         for (k, r) in expanded_sidebar_buttons(app, right) {
-            if k.tool_mode().is_none() && !(app.document_scroll_enabled && matches!(k, Btn::Prev | Btn::Next)) {
+            if k.tool_mode().is_none() {
                 draw_btn(app, fonts, &mut moving, k, right, r);
             }
         }
         draw_opening_tools(app, fonts, &mut moving, right);
-        if app.document_scroll_enabled { draw_scroll_navigation(app, fonts, &mut moving, right); }
-        else { draw_sidebar_pages(app, fonts, &mut moving, right); }
+        draw_sidebar_pages(app, fonts, &mut moving, right);
     }
     if progress > 0.0 {
         let face = sidebar_tab_face(app, right);
@@ -2127,7 +2040,7 @@ fn coord_bounds(coord: &crate::app::CoordGuide,
 }
 
 fn draw_coord_grid(fonts: &Fonts, ctx: &mut Ctx, coord: &crate::app::CoordGuide,
-    bounds: (f32, f32, f32, f32), show_labels: bool) {
+    bounds: (f32, f32, f32, f32), show_labels: bool, draw_lines: bool) {
     let (u0, u1, v0, v1) = bounds;
     let palette = ctx.palette;
     let mut step = if coord.scale >= 28.0 { 1.0 }
@@ -2135,23 +2048,25 @@ fn draw_coord_grid(fonts: &Fonts, ctx: &mut Ctx, coord: &crate::app::CoordGuide,
         else if coord.scale >= 7.0 { 5.0 } else { 10.0 };
     let max_lines = if show_labels { 110.0 } else { 80.0 };
     while (u1 - u0) / step > max_lines || (v1 - v0) / step > max_lines { step *= 2.0; }
-    let grid = alpha(palette.muted, 70);
-    let axis = alpha(palette.text, 190);
-    let mut u = (u0 / step).floor() * step;
-    while u <= u1 {
-        let p0 = crate::conic::to_screen(coord, u, v0);
-        let p1 = crate::conic::to_screen(coord, u, v1);
-        let (ink, width) = if u.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
-        ctx.stroke_line(p0, p1, ink, width);
-        u += step;
-    }
-    let mut v = (v0 / step).floor() * step;
-    while v <= v1 {
-        let p0 = crate::conic::to_screen(coord, u0, v);
-        let p1 = crate::conic::to_screen(coord, u1, v);
-        let (ink, width) = if v.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
-        ctx.stroke_line(p0, p1, ink, width);
-        v += step;
+    if draw_lines {
+        let grid = alpha(palette.muted, 70);
+        let axis = alpha(palette.text, 190);
+        let mut u = (u0 / step).floor() * step;
+        while u <= u1 {
+            let p0 = crate::conic::to_screen(coord, u, v0);
+            let p1 = crate::conic::to_screen(coord, u, v1);
+            let (ink, width) = if u.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
+            ctx.stroke_line(p0, p1, ink, width);
+            u += step;
+        }
+        let mut v = (v0 / step).floor() * step;
+        while v <= v1 {
+            let p0 = crate::conic::to_screen(coord, u0, v);
+            let p1 = crate::conic::to_screen(coord, u1, v);
+            let (ink, width) = if v.abs() < 1e-4 { (axis, 1.8) } else { (grid, 1.0) };
+            ctx.stroke_line(p0, p1, ink, width);
+            v += step;
+        }
     }
     if !show_labels { return; }
     let label_step = {
@@ -2526,12 +2441,12 @@ mod tests {
                     }
                 }
                 }
-                for expected in [SetHit::Autostart, SetHit::ToolbarIconsOnly, SetHit::FadeToolbarDuringShow,
-                    SetHit::WpsRemove, SetHit::WpsRegister, SetHit::ProcessBlock, SetHit::ThemeAccent,
+                for expected in [SetHit::Autostart, SetHit::GpuRender, SetHit::ToolbarIconsOnly, SetHit::FadeToolbarDuringShow,
+                    SetHit::WpsRemove, SetHit::WpsRegister, SetHit::ProcessBlock, SetHit::PreviewCache, SetHit::ThemeAccent,
                     SetHit::Logs, SetHit::SysInfo, SetHit::License, SetHit::Repository, SetHit::Quit, SetHit::Done] {
                     assert!(reached.contains(&expected), "unreachable {expected:?} at {w}x{h}");
                 }
-                assert_eq!(sliders.len(), 7);
+                assert_eq!(sliders.len(), 8);
                 for id in sliders { assert!(reached.contains(&SetHit::ResetSlider(id))); }
                 assert!(!settings_change_page(&mut a, i32::MAX));
                 settings_change_page(&mut a, i32::MIN);

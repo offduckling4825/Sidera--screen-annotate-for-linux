@@ -4,7 +4,7 @@
 
 ## 安装前
 
-核对发行版、CPU 架构、系统 libc 与桌面会话。`3.3-Electro-rc.1` 提供 **amd64 与 ARM64**，均在对应架构的 Ubuntu 20.04 容器内构建（glibc 2.31 基线）；实际依赖以包的 `Depends` 和 Release 内 `BUILDINFO-对应架构.md` 为准。构建基线不等于所有桌面都已验收，学校 ARM64 / glibc 2.31 环境仍需单独构建。
+核对发行版、CPU 架构、系统 libc 与桌面会话。`3.3-Electro-stable` 提供 **amd64 与 ARM64**，均在对应架构的 Ubuntu 20.04 容器内构建（glibc 2.31 基线）；实际依赖以包的 `Depends` 和 Release 内 `BUILDINFO-对应架构.md` 为准。构建基线不等于所有桌面都已验收，学校 ARM64 / glibc 2.31 环境仍需单独构建。
 
 匹配系统请按 [README 的安装步骤](README.md#安装与开始使用) 下载、校验并用 apt 安装；不要强制跳过依赖。Rust 与旧 C++ 版使用同一个 `sidera` 包名，安装会覆盖原版本。
 
@@ -18,7 +18,7 @@ X11 可使用普通入口。GNOME Wayland 原生模式需要以登录桌面的�
 sidera-gnome-install
 ```
 
-安装或更新已加载扩展后，保存工作并注销、重新登录，然后使用“Sidera（GNOME 原生）”。需要兼容路径时选择“Sidera（兼容模式）”。切换前先退出正在运行的 Sidera，细节见 [GNOME 扩展文档](compat/gnome-extension/README.md)。
+该安装器使用 Python 3；DEB 将 `python3` 列为推荐依赖，未安装时主程序仍可正常使用，但无法运行 GNOME 原生扩展安装器。安装或更新已加载扩展后，保存工作并注销、重新登录，然后使用“Sidera（GNOME 原生）”。需要兼容路径时选择“Sidera（兼容模式）”。切换前先退出正在运行的 Sidera，细节见 [GNOME 扩展文档](compat/gnome-extension/README.md)。
 
 不要以 root 启动 Sidera，也不要为排查问题直接替换整套系统图形库。
 
