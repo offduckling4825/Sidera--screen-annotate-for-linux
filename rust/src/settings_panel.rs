@@ -41,8 +41,8 @@ fn quit_rect(app:&App)->R {
 fn both_backends(app:&App)->bool { app.render_backends.get() == 3 }
 
 fn count(app:&App)->usize {match app.settings_ui.tab {
-    Tab::Appearance=>7,Tab::General=>7+usize::from(both_backends(app)),Tab::Addins=>3,Tab::About=>5,
-    Tab::Experimental=>2,
+    Tab::Appearance=>7,Tab::General=>9+usize::from(both_backends(app)),Tab::Addins=>3,Tab::About=>5,
+    Tab::Experimental=>0,
 }}
 fn addins_notice_rect(app:&App)->Option<R> {
     if app.settings_ui.tab!=Tab::Addins {return None;}
@@ -61,7 +61,7 @@ pub fn layout(app:&App)->ui::SettingsLayout {
     let body=rows_rect(app);let stride=if body.w<460 {
         if app.settings_ui.tab==Tab::About {78}else{64}
     }else{54};
-    let rows=(body.h/stride).max(1) as usize;let pages=count(app).div_ceil(rows);
+    let rows=(body.h/stride).max(1) as usize;let pages=count(app).div_ceil(rows).max(1);
     ui::SettingsLayout {rows,pages,page:app.settings_page.min(pages-1),stride:stride.min(body.h)}
 }
 fn row(app:&App,index:usize)->Option<R> {
@@ -89,14 +89,13 @@ pub fn controls(app:&App)->Vec<(SetHit,R)> {
             if let Some(r)=row(app,5){out.push((SetHit::FadeToolbarDuringShow,r));}
             if let Some(r)=row(app,6){out.push((SetHit::ToolbarIconsOnly,r));}
         }
-        Tab::Experimental=>{
-            if let Some(r)=row(app,0){out.push((SetHit::PreviewCache,r));}
-        }
+        Tab::Experimental=>{}
         Tab::General=>{
             let both = both_backends(app);
             for (hit,i) in [(SetHit::Autostart,0),(SetHit::GpuRender,5)] {if let Some(r)=row(app,i){out.push((hit,r));}}
             if both { if let Some(r)=row(app,6){out.push((SetHit::RenderBackend,r));} }
             if let Some(r)=row(app,if both {7} else {6}){out.push((SetHit::ProcessBlock,r));}
+            if let Some(r)=row(app,if both {8} else {7}){out.push((SetHit::PreviewCache,r));}
         },
         Tab::Addins=>for (hit,i) in [(SetHit::WpsRegister,1),(SetHit::WpsRemove,2)] {if let Some(r)=row(app,i){out.push((hit,r));}},
         Tab::About=>{
@@ -121,12 +120,15 @@ pub fn sliders(app:&App)->Vec<SliderDef> {
         Tab::Appearance=>vec![(SliderId::Alpha,2,30.0,255.0,app.sidebar_alpha as f32,1.0,false),
             (SliderId::Scale,3,0.5,1.4,app.sb_scale as f32,0.01,true),
             (SliderId::Position,4,0.0,100.0,value_input::position(app),1.0,false)],
-        Tab::Experimental if app.preview_cache_enabled => vec![
-            (SliderId::PreviewPages,1,1.0,5.0,app.preview_cache_pages as f32,1.0,false)],
-        Tab::General=>vec![(SliderId::StartupDelay,1,5.0,20.0,app.startup_delay as f32,1.0,false),
-            (SliderId::AutoExpand,2,1.0,20.0,app.sidebar_expand_minutes as f32,1.0,false),
-            (SliderId::Threshold,3,20.0,260.0,app.large_touch_threshold as f32,10.0,false),
-            (SliderId::EraseScale,4,0.8,2.5,app.large_erase_scale10 as f32/10.0,0.1,true)],
+        Tab::Experimental=>Vec::new(),
+        Tab::General=>{
+            let preview_index=if both_backends(app) {9} else {8};
+            vec![(SliderId::StartupDelay,1,5.0,20.0,app.startup_delay as f32,1.0,false),
+                (SliderId::AutoExpand,2,1.0,20.0,app.sidebar_expand_minutes as f32,1.0,false),
+                (SliderId::Threshold,3,20.0,260.0,app.large_touch_threshold as f32,10.0,false),
+                (SliderId::EraseScale,4,0.8,2.5,app.large_erase_scale10 as f32/10.0,0.1,true),
+                (SliderId::PreviewPages,preview_index,1.0,5.0,app.preview_cache_pages as f32,1.0,false)]
+        },
         _=>Vec::new(),
     };
     values.into_iter().filter_map(|(id,index,min,max,value,step,signed)| {
@@ -159,6 +161,11 @@ pub fn toggle(ctx:&mut Ctx,app:&App,r:R,control:ui::Control,on:bool) {
     let sw=R {x:r.x+r.w-50,y:r.y+(r.h-20)/2,w:34,h:20};
     ctx.fill_round(sw,10.0,c(theme::mix(p.border,p.accent,t)));
     ctx.fill_circle((sw.x+10) as f32+14.0*t,(sw.y+10) as f32,7.0,c(if t>0.5 {p.on_accent}else{p.paper}));
+}
+fn page_cache_row(ctx:&mut Ctx,fonts:&Fonts,app:&App,r:R) {
+    let detail=if r.w>=460 {"当前页前后各保留几页原图，其余写入 ~/.cache/sidera/pages"} else {"保留前后页原图，其余写磁盘"};
+    card(ctx,fonts,r,"页面预览缓存",detail,86);
+    toggle(ctx,app,r,ui::Control::Setting(SetHit::PreviewCache),app.preview_cache_enabled);
 }
 fn card(ctx:&mut Ctx,fonts:&Fonts,r:R,title:&str,detail:&str,trailing:i32) {
     let p=ctx.palette;let x=r.x+14;let w=r.w-28-trailing;
@@ -274,11 +281,6 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
                     card(ctx,fonts,r,"工具栏图标模式","只显示图标，不显示文字",62);
                     toggle(ctx,app,r,ui::Control::Setting(SetHit::ToolbarIconsOnly),app.toolbar_icons_only);
                 }
-                (Tab::Experimental,0)=>{
-                    let detail=if r.w>=460 {"当前页前后各保留几页原图，其余写入 ~/.cache/sidera/pages"} else {"保留前后页原图，其余写磁盘"};
-                    card(ctx,fonts,r,"页面预览缓存",detail,86);
-                    toggle(ctx,app,r,ui::Control::Setting(SetHit::PreviewCache),app.preview_cache_enabled);
-                },
                 (Tab::General,0)=>{card(ctx,fonts,r,"开机自动启动","登录桌面后启动",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::Autostart),app.settings_ui.autostart);},
                 (Tab::General,5)=>{card(ctx,fonts,r,"渲染兼容模式","关闭时优先 GPU，开启后仅 CPU；重启生效",62);toggle(ctx,app,r,ui::Control::Setting(SetHit::GpuRender),app.render_compat);},
                 (Tab::General,6) if both_backends(app) => {
@@ -294,6 +296,8 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
                 },
                 (Tab::General,7) if both_backends(app) => card(ctx,fonts,r,"进程屏蔽  ›","选择需要暂停的进程",0),
                 (Tab::General,6)=>card(ctx,fonts,r,"进程屏蔽  ›","选择需要暂停的进程",0),
+                (Tab::General,8) if both_backends(app) => page_cache_row(ctx,fonts,app,r),
+                (Tab::General,7)=>page_cache_row(ctx,fonts,app,r),
                 (Tab::Addins,0)=>{card(ctx,fonts,r,"WPS 联动","始终开启，打开 WPS 后自动连接",94);text(ctx,fonts,if app.wps_connected {"● 已连接"}else{"○ 等待连接"},R {x:r.x+r.w-98,w:84,..r},12.0,palette.muted);},
                 (Tab::Addins,1)=>card(ctx,fonts,r,"重新登记加载项  ›","修复当前用户的 WPS 加载项登记",0),
                 (Tab::Addins,2)=>card(ctx,fonts,r,"清除加载项登记  ›","停止放映联动，可重新登记恢复",0),
@@ -307,7 +311,7 @@ fn draw_content(app:&App,fonts:&Fonts,ctx:&mut Ctx,icon:Option<&Pixmap>) {
         for s in sliders(app) {
             let spec=value_input::spec(app,Target::Setting(s.id));let compact=body.w<460;
             let detail=match s.id {SliderId::AutoExpand=>"收起后等待 1–20 分钟，默认 2 分钟".into(),SliderId::Position=>"从顶部到下方 · 也可拖动工具栏".into(),SliderId::PreviewPages=>"当前页前后各保留 1–5 页，默认 3 页".into(),_=>format!("{}–{} {}",spec.min,spec.max,spec.unit)};
-            let index=match s.id {SliderId::Alpha=>2,SliderId::Scale=>3,SliderId::Position=>4,SliderId::StartupDelay=>1,SliderId::AutoExpand=>2,SliderId::Threshold=>3,SliderId::EraseScale=>4,SliderId::PreviewPages=>2};
+            let index=match s.id {SliderId::Alpha=>2,SliderId::Scale=>3,SliderId::Position=>4,SliderId::StartupDelay=>1,SliderId::AutoExpand=>2,SliderId::Threshold=>3,SliderId::EraseScale=>4,SliderId::PreviewPages=>if both_backends(app){9}else{8}};
             let r=row(app,index).unwrap();
             if compact {text(ctx,fonts,s.label,R {x:r.x+12,y:r.y,w:r.w-24,h:22},15.0,palette.text);}else{card(ctx,fonts,r,s.label,&detail,286);}
             ctx.fill_round(s.track,1.5,c(palette.border));let x=s.track.x+(s.track.w as f32*s.t()).round() as i32;

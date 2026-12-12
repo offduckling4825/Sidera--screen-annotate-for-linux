@@ -2961,8 +2961,8 @@ fn tick_thumbnails(rt: &Rt, app: &mut App, wps: Option<&WpsBridge>) {
     let page_picker::Source::Wps(epoch) = picker.source else { return };
     let page = picker.selected();
     if picker.dragging() { return; }
-    // With the experimental preview cache on, prefetch the neighbouring
-    // thumbnails while the picker is open; otherwise only the selected page.
+    // With the page cache on, prefetch the neighbouring thumbnails while the
+    // picker is open; otherwise only the selected page.
     let radius = if app.preview_cache_enabled { app.preview_cache_pages.clamp(1, 5) } else { 0 };
     let mut wanted: Vec<i32> = (page - radius..=page + radius)
         .filter(|p| *p >= 1 && *p <= picker.total)

@@ -255,7 +255,7 @@ pub struct App {
     pub render_backends: std::cell::Cell<u8>,
     /// True while the current frame is rendered through the GPU board path.
     pub gpu_board: std::cell::Cell<bool>,
-    /// Experimental: keep the neighbouring pages raw in memory for fast preview.
+    /// Keep the neighbouring pages raw in memory and prefetch their thumbnails.
     pub preview_cache_enabled: bool,
     pub preview_cache_pages: i32,
     pub(crate) screenshot_feedback: crate::toolbar::ScreenshotFeedback,
@@ -357,7 +357,7 @@ pub fn whiteboard_bg(sel: i32) -> Color {
 
 impl App {
     pub fn new(canvas: Pixmap, screen_w: i32, screen_h: i32) -> Self {
-        App {
+        let mut app = App {
             mode: 0,
             pen_popup_visible: false,
             eraser_popup_visible: false,
@@ -425,7 +425,7 @@ impl App {
             render_backend: RenderBackend::Auto,
             render_backends: std::cell::Cell::new(0),
             gpu_board: std::cell::Cell::new(false),
-            preview_cache_enabled: false,
+            preview_cache_enabled: true,
             preview_cache_pages: 3,
             screenshot_feedback: Default::default(),
             presentation_fade: Default::default(),
@@ -475,7 +475,9 @@ impl App {
             screen_h,
             scale: 1.0,
             log_cleared_until: 0,
-        }
+        };
+        app.update_preview_cache_window();
+        app
     }
 
     pub fn canvas_w(&self) -> u32 {
@@ -1296,6 +1298,13 @@ fn parse_settings(app: &mut App, content: &str) {
     // Earlier builds stored the three eraser widths [30,60,80] by index. This
     // build prepends a 20px tier, so legacy files must shift their index once.
     let legacy_eraser_index = !content.lines().any(|line| line.trim().starts_with("configVersion="));
+    let config_version = content.lines().find_map(|line| {
+        line.trim().strip_prefix("configVersion=")?.trim().parse::<u32>().ok()
+    }).unwrap_or(0);
+    // v3 stored the old experimental default (off). Ignore that value once so
+    // existing installations pick up the new default-on page cache. A user who
+    // turns it off later writes v4 and keeps that choice.
+    let legacy_preview_cache_setting = config_version < 4;
     for line in content.lines() {
         let line = line.trim();
         let Some(eq) = line.find('=') else { continue };
@@ -1341,7 +1350,11 @@ fn parse_settings(app: &mut App, content: &str) {
                     app.render_compat = v == "0";
                 }
             }
-            "previewCacheEnabled" => app.preview_cache_enabled = v == "1",
+            "previewCacheEnabled" => {
+                if !legacy_preview_cache_setting {
+                    app.preview_cache_enabled = v == "1";
+                }
+            }
             "previewCachePages" => {
                 if let Ok(n) = v.parse::<i32>() { app.preview_cache_pages = n.clamp(1, 5); }
             }
@@ -1388,7 +1401,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=4\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1774,6 +1787,22 @@ mod theme_tests {
         let mut legacy = make();
         parse_settings(&mut legacy, "gpuRender=1\n");
         assert!(!legacy.render_compat);
+    }
+
+    #[test]
+    fn page_cache_defaults_on_and_v3_off_is_migrated() {
+        let make = || App::new(Pixmap::new(120, 100).unwrap(), 120, 100);
+        let mut app = make();
+        assert!(app.preview_cache_enabled);
+
+        // v3 wrote the old experimental default; ignore its "off" value once.
+        parse_settings(&mut app, "configVersion=3\npreviewCacheEnabled=0\n");
+        assert!(app.preview_cache_enabled);
+
+        // A v4 config still lets the user turn it off explicitly.
+        let mut current = make();
+        parse_settings(&mut current, "configVersion=4\npreviewCacheEnabled=0\n");
+        assert!(!current.preview_cache_enabled);
     }
 
     #[test]

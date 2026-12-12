@@ -92,32 +92,47 @@ impl PageCache {
     /// Per-session cache directory under a fixed root. A new run never wipes a
     /// live instance's files; directories whose process is gone are removed.
     pub fn fixed_dir(sub: &str) -> Option<PathBuf> {
-        static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-        let root = ROOT.get_or_init(|| {
-            #[cfg(test)]
-            let base = std::env::temp_dir().join("sidera-test-pages");
-            #[cfg(not(test))]
-            let base = dirs::cache_dir()?.join("sidera/pages");
-            fs::create_dir_all(&base).ok()?;
-            #[cfg(all(not(test), unix))]
-            if let Ok(entries) = fs::read_dir(&base) {
-                for entry in entries.flatten() {
-                    let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
-                    else { continue };
-                    if pid != std::process::id()
-                        && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
-                        let _ = fs::remove_dir_all(entry.path());
+        // Tests run concurrently and create many short-lived App instances.
+        // Give each cache its own directory so one test cannot consume another
+        // test's spilled page file.
+        #[cfg(test)]
+        {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "sidera-test-pages-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            let dir = root.join(sub);
+            fs::create_dir_all(&dir).ok()?;
+            return Some(dir);
+        }
+        #[cfg(not(test))]
+        {
+            static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+            let root = ROOT.get_or_init(|| {
+                let base = dirs::cache_dir()?.join("sidera/pages");
+                fs::create_dir_all(&base).ok()?;
+                #[cfg(unix)]
+                if let Ok(entries) = fs::read_dir(&base) {
+                    for entry in entries.flatten() {
+                        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+                        else { continue };
+                        if pid != std::process::id()
+                            && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                            let _ = fs::remove_dir_all(entry.path());
+                        }
                     }
                 }
-            }
-            let session = base.join(std::process::id().to_string());
-            let _ = fs::remove_dir_all(&session);
-            fs::create_dir_all(&session).ok()?;
-            Some(session)
-        }).as_ref()?.clone();
-        let dir = root.join(sub);
-        fs::create_dir_all(&dir).ok()?;
-        Some(dir)
+                let session = base.join(std::process::id().to_string());
+                let _ = fs::remove_dir_all(&session);
+                fs::create_dir_all(&session).ok()?;
+                Some(session)
+            }).as_ref()?.clone();
+            let dir = root.join(sub);
+            fs::create_dir_all(&dir).ok()?;
+            Some(dir)
+        }
     }
 
     pub fn with_fixed_dir(sub: &str) -> Self {
@@ -151,6 +166,10 @@ impl PageCache {
             .filter(|page| (page - centre).abs() > radius).collect();
         for page in outside {
             self.hot.retain(|queued| *queued != page);
+            // Only raw snapshots move out of the hot window. Compressed and
+            // spilled pages must stay in the map; removing them here would
+            // silently delete a page that is still needed on a later flip.
+            if !matches!(self.pages.get(&page), Some(Snapshot::Raw(_))) { continue; }
             if let Some(Snapshot::Raw(pixmap)) = self.pages.remove(&page) {
                 account_sub(pixmap.data().len());
                 let snapshot = match self.fixed.as_ref() {
