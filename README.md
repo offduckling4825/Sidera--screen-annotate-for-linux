@@ -5,7 +5,7 @@
 # Sidera · 星罗
 
 [![CI](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/actions/workflows/ci.yml)
-[![版本 3.3 Electro-rc.1](https://img.shields.io/badge/3.3-Electro--rc.1-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)
+[![版本 3.3 Electro-stable](https://img.shields.io/badge/3.3-Electro--stable-b98237?style=flat-square)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-stable)
 [![发行包下载次数](https://img.shields.io/github/downloads/offduckling4825/Sidera--screen-annotate-for-linux/total?style=flat-square&color=277965)](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)
 [![Rust 1.93.1](https://img.shields.io/badge/Rust-1.93.1-966044?style=flat-square)](#从源码构建)
 [![许可 GPL v3](https://img.shields.io/badge/license-GPL_v3-5a6f69?style=flat-square)](LICENSE)
@@ -22,20 +22,20 @@
 
 星罗是一款为 Linux 教室触摸屏开发的屏幕批注工具，也有 [Windows 版](windows/README.md)。打开课件、网页或 PDF，点屏幕左边或右边的画笔就能写。点回光标，可以继续操作下面的窗口。笔迹留在屏幕上，不会写进原文件。
 
-![例题放映到第 2 页，在题目下方画出梯子靠墙的示意图，列式求出高度为 4 米](docs/assets/readme/3.3-rc1/toolbar/ladder.png)
+![例题放映到第 2 页，在题目下方画出梯子靠墙的示意图，列式求出高度为 4 米](docs/assets/readme/3.3-stable/ladder.png)
 
-上图中，题干是课件原文，红色下划线、三角形和算式都是放映时加的批注。连上 WPS 演示后，翻到下一页就能接着讲新题，翻回来还能看到这道题的解法。[查看放映原图](docs/assets/readme/3.3-rc1/toolbar/ladder.png)
+上图中，题干是课件原文，红色下划线、三角形和算式都是放映时加的批注。连上 WPS 演示后，翻到下一页就能接着讲新题，翻回来还能看到这道题的解法。[查看放映原图](docs/assets/readme/3.3-stable/ladder.png)
 
 ## 安装与开始使用
 
-下表是 [3.3 Electro RC1 候选版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)的安装包。Linux 上用 `uname -m` 查看架构。`x86_64` 选 x86-64，`aarch64` 选 ARM64。[查看其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)
+下表是 [3.3 Electro 正式版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-stable)的安装包。Linux 上用 `uname -m` 查看架构。`x86_64` 选 x86-64，`aarch64` 选 ARM64。[查看其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)
 
 | 系统 | x86-64 | ARM64 |
 | --- | :---: | :---: |
-| Debian / Ubuntu | [DEB](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera_3.3-Electro-rc.1_amd64.deb) | [DEB](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera_3.3-Electro-rc.1_arm64.deb) |
-| Fedora | [RPM](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3-Electro.rc.1.x86_64.rpm) | [RPM](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3-Electro.rc.1.aarch64.rpm) |
-| Arch Linux | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst) | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-3.3_electro_rc.1-1-aarch64.pkg.tar.zst) |
-| [Windows 10 / 11](windows/README.md) | [ZIP](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-rc.1/sidera-windows-x64.zip) | — |
+| Debian / Ubuntu | [DEB](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera_3.3-Electro-stable_amd64.deb) | [DEB](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera_3.3-Electro-stable_arm64.deb) |
+| Fedora | [RPM](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera-3.3-Electro.stable.x86_64.rpm) | [RPM](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera-3.3-Electro.stable.aarch64.rpm) |
+| Arch Linux | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera-3.3_electro_stable-1-x86_64.pkg.tar.zst) | [pkg.tar.zst](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera-3.3_electro_stable-1-aarch64.pkg.tar.zst) |
+| [Windows 10 / 11](windows/README.md) | [ZIP](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/download/v3.3-Electro-stable/sidera-windows-x64.zip) | — |
 
 ### Debian / Ubuntu
 
@@ -43,7 +43,7 @@
 
 ```sh
 arch=$(dpkg --print-architecture)
-pkg="sidera_3.3-Electro-rc.1_${arch}.deb"
+pkg="sidera_3.3-Electro-stable_${arch}.deb"
 sha256sum "$pkg"
 ```
 
@@ -51,11 +51,11 @@ sha256sum "$pkg"
 <summary>核对 DEB 的 SHA-256 和依赖</summary>
 
 ```text
-1bed59c0ee9f7d55dbd45407a0a30167e2e08b411512e6faef8acd6a19eb0bf3  sidera_3.3-Electro-rc.1_amd64.deb
-1088c9629cfeb7354a5222179374e9351c33d422b00c651bd2c319bc0aa3cda7  sidera_3.3-Electro-rc.1_arm64.deb
+1884790c7617f4ab06387a2a075e1d1dbb505f24a1d2128f5ecb1d49a7f8f7d9  sidera_3.3-Electro-stable_amd64.deb
+ec05c98a80bb34fffd843fbcdbac8cc40d5af538da671515bb23ba3afae5f298  sidera_3.3-Electro-stable_arm64.deb
 ```
 
-这两个安装包都依赖 `libc6 (>= 2.30)`、`libgcc-s1` 和 `python3`。其他版本可用 `dpkg-deb -f "$pkg" Architecture Depends` 查看。
+这两个 DEB 都依赖 `libc6 (>= 2.30)` 和 `libgcc-s1`。推荐安装 `fonts-noto-cjk`、`python3`、`libvulkan1`、`libegl1` 和 `libgles2`。如果系统禁用了推荐依赖，登记 WPS 加载项或安装 GNOME 扩展前请先确认能运行 `python3`。其他版本可用 `dpkg-deb -f "$pkg" Architecture Depends Recommends` 查看。
 
 </details>
 
@@ -73,13 +73,13 @@ sudo apt install "./$pkg"
 **Fedora**
 
 ```sh
-sudo dnf install ./sidera-3.3-Electro.rc.1.x86_64.rpm
+sudo dnf install ./sidera-3.3-Electro.stable.x86_64.rpm
 ```
 
 **Arch Linux**
 
 ```sh
-sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./sidera-3.3_electro_stable-1-x86_64.pkg.tar.zst
 ```
 
 **Windows 10 / 11 x64**
@@ -95,7 +95,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 3. 打开一份文档，点侧栏的画笔写几个字，再点光标试着滚动文档。普通网页和 PDF 滚动时，笔迹仍在原来的屏幕位置，往下讲之前可以先清空。
 4. 需要联动时，重新打开 WPS 演示，在「批注联动 → 连接状态」中检查连接。把课件切到前台，看看两侧显示的页码是否和课件一致。
 
-给多间教室装机时，建议先用授课账号在一台机器上做一次[试讲验收](README.classroom.md#试讲验收)。[旧版 U 盘工具](tools/usb-kit/README.md)只适用于指定的 ARM64 / X11 环境，不能直接换入这里的 RC1 安装包。
+给多间教室装机时，建议先用授课账号在一台机器上做一次[试讲验收](README.classroom.md#试讲验收)。[旧版 U 盘工具](tools/usb-kit/README.md)只适用于指定的 ARM64 / X11 环境，不能直接换入这里的正式版安装包。
 
 ## 界面预览
 
@@ -103,7 +103,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 点一下画笔开始写，再点一次选颜色和粗细。橡皮也一样，再点一次就能调大小。左右两侧都能操作。要给题目腾出位置，按住工具栏顶端或底端的短横条，上下拖动即可。
 
-![左右工具栏的上下两端都有拖拽条。左图用 5 px 红笔圈出斜边长，右图用 60 px 橡皮擦去答案](docs/assets/readme/3.3-rc1/toolbar/tools.png)
+![左右工具栏的上下两端都有拖拽条。左图用 5 px 红笔圈出斜边长，右图用 60 px 橡皮擦去答案](docs/assets/readme/3.3-stable/tools.png)
 
 | 想做什么 | 操作 |
 | --- | --- |
@@ -122,7 +122,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 <details>
 <summary>查看放映前的工具栏和当前页码</summary>
 
-![放映前停在勾股定理第 1 页，左右两侧显示 1/3 和绿色的开始放映按钮](docs/assets/readme/3.3-rc1/toolbar/before-show.png)
+![放映前停在勾股定理第 1 页，左右两侧显示 1/3 和绿色的开始放映按钮](docs/assets/readme/3.3-stable/before-show.png)
 
 </details>
 
@@ -130,7 +130,7 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 讲到第 3 页，学生问「梯子原来搭了多高？」这时可以点侧栏的「3 / 3」，把拨轮拨到第 2 页，或直接输入页码。点一下缩略图，就能回看第 2 页算出的 4 米。
 
-![当前讲到第 3 页，右侧选页框正在预览第 2 页的梯子例题](docs/assets/readme/3.3-rc1/toolbar/page-preview.png)
+![当前讲到第 3 页，右侧选页框正在预览第 2 页的梯子例题](docs/assets/readme/3.3-stable/page-preview.png)
 
 只有 WPS 能提供完整页码并且支持跳页时，才能打开选页框。看不到缩略图时，可以直接点「跳转」。如果只看到 Esc，找不到课件页码，请看[联动状态说明](wps-addin/README.md#按钮与页码状态)。
 
@@ -139,15 +139,15 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 ### 切到白板，展开推导
 
-题目下面写不下了，点侧栏的「白板」。课件上的批注会暂时收起。白板有 10 页，用上下箭头翻页，点页码可以直接选页。点「背景颜色」可换成绿板，适合用白笔写算式，再用黄笔标出结果。
+题目下面写不下了，点侧栏的「白板」。课件上的批注会暂时收起。白板有 10 页，用上下箭头翻页，点页码可以直接选页。点侧栏的背景颜色按钮可换成绿板，适合用白笔写算式，再用黄笔标出结果。
 
-![绿板上画出三条边分别为 3、4、5 的直角三角形，用黄色标出 9 加 16 等于 25](docs/assets/readme/3.3-rc1/hd/green-board.png)
+![绿板上画出三条边分别为 3、4、5 的直角三角形，用黄色标出 9 加 16 等于 25](docs/assets/readme/3.3-stable/green-board.png)
 
 要给下一行腾地方，点底部的「框选」，框住一组笔迹后拖动，点「完成」放下。想保留原来的位置就点「取消」。
 
 底部还可以插入坐标系、椭圆、双曲线或抛物线，每页放一个。拖中心点移动图形，拖旁边的圆柄旋转。点参数值可以直接输入数值。调整好后点「完成」回到画笔。想再改这个图形，点侧栏的光标就能继续编辑。
 
-![白板上正在调整半长轴为 5、半短轴为 3 的椭圆，可见焦点、旋转柄和底部参数栏](docs/assets/readme/3.3-rc1/hd/ellipse.png)
+![白板上正在调整半长轴为 5、半短轴为 3 的椭圆，可见焦点、旋转柄和底部参数栏](docs/assets/readme/3.3-stable/ellipse.png)
 
 点「归位」让图形回到屏幕中央并转正，格距和大小保持不变。「移除」只去掉图形，写在旁边的算式还在。
 
@@ -155,31 +155,35 @@ sudo pacman -U ./sidera-3.3_electro_rc.1-1-x86_64.pkg.tar.zst
 
 ### 调整工具栏与阅读方式
 
-按住工具栏时，两端的短横条会一起高亮，松手后工具栏就停在新位置。点顶部的箭头可以收起工具栏。
+按住工具栏的任一拖拽条时，[上下两端会一起高亮](docs/assets/readme/3.3-stable/drag-feedback.png)，松手后工具栏就停在新位置。点顶部的箭头可以收起工具栏。
 
 需要把按钮调大时，从托盘打开「设置 → 外观」，调节「工具栏大小」。默认是 100%，可调范围为 50%–140%。
 
 <details>
 <summary>外观设置 · 主题、透明度与工具栏大小</summary>
 
-![浅色外观设置，工具栏大小 100%，垂直位置 50%，不透明度 80%](docs/assets/readme/3.3-rc1/hd/appearance.png)
+![浅色外观设置，工具栏大小 100%，垂直位置 50%，不透明度 80%](docs/assets/readme/3.3-stable/appearance.png)
 
 工具栏可以选浅色、深色或跟随系统。切换主题不会改变白板底色和笔迹颜色。开启「放映时淡化工具栏」后，闲置 6 秒会变淡，轻点即可恢复。
 
 </details>
 
+### 调整页面缓存与渲染方式
+
+在「设置 → 常规」里可以调整**页面预览缓存**。3.3 正式版默认开启，当前页前后各保留 3 页原图，可改为 1–5 页。找不到页数设置时，点面板底部的右箭头。关闭缓存后仍可预览选中页。旧版 v3 配置升级时会重新开启缓存，升级后可以手动关闭。
+
 <details>
-<summary>实验性功能 · 长页面连续滚动与页面预览缓存</summary>
+<summary>查看「常规」里的页面预览缓存和渲染兼容模式</summary>
 
-![深色设置中的长页面连续滚动和页面预览缓存，两个开关默认关闭](docs/assets/readme/3.3-rc1/hd/experiments.png)
+![深色常规设置，页面预览缓存开启，渲染兼容模式关闭](docs/assets/readme/3.3-stable/general.png)
 
-看长网页或 PDF 时，可以开启「长页面连续滚动」。关闭白板，把浏览器或阅读器切到前台。拖动侧栏滚轮可以调速，松手停止。联动的 WPS 演示在前台时，侧栏会让出这个位置给翻页键和页码。
+Linux 启动时优先尝试 OpenGL，其次是 Vulkan。两者都可用时可以选择后端。Windows 使用 D3D12 和 DirectComposition。遇到黑屏或显示异常时，打开「渲染兼容模式」并重启星罗，改用 CPU 绘制。排查方法见[教室部署指南](README.classroom.md#排查与反馈)。
 
 </details>
 
-RC1 课堂使用建议**保持「页面预览缓存」关闭**。默认就能预览选中页。开启后会预取附近几页的缩略图，连续翻页再返回时，[部分旧页的笔迹可能丢失](docs/ISSUES.md#s05--页缓存静默丢失与容量差异)。
+3.3 正式版移除了侧栏的连续滚动功能。阅读长网页或 PDF 时，点光标，再在浏览器或阅读器里滚动。批注会留在屏幕原来的位置。
 
-*预览中的课件由 PowerPoint 导出。工具栏、笔迹和白板用星罗 3.3 RC1 的 Rust 绘制代码生成，WPS 联动状态为模拟。全屏图按 2240 × 1260 桌面、100% 工具栏大小绘制，原图为 4480 × 2520。课件图中的工具栏不透明度为 80%。画笔和橡皮图展示两侧工具栏的全貌。[上一版课件示例](docs/assets/readme/3.3-rc1/lesson.png) · [历史截图](docs/assets/screenshots/README.md)*
+*预览中的课件由 PowerPoint 导出。工具栏、笔迹和白板用星罗 3.3 的 Rust 绘制代码离线生成，WPS 联动状态为模拟。全屏图按 2240 × 1260 桌面、100% 工具栏大小绘制，原图为 4480 × 2520。课件图中的工具栏不透明度为 80%。画笔和橡皮图展示两侧工具栏的全貌。[上一版课件示例](docs/assets/readme/3.3-rc1/lesson.png) · [历史截图](docs/assets/screenshots/README.md)*
 
 ## 桌面与安装包兼容性
 
@@ -193,6 +197,10 @@ Linux 下可以用 `echo "$XDG_SESSION_TYPE"` 查看当前会话类型。切换�
 | 需要 XWayland 的桌面 | 打开 **Sidera（兼容模式）** | 部分 Mutter / XWayland 组合有[兼容性限制](docs/audit/COMPATIBILITY_2026-10-24.md)。 |
 
 ### 常见问题
+
+**打开其他白板软件后，星罗的工具栏怎么不见了？**
+
+在 X11 上，星罗检测到希沃白板 5 或 Sapientia 窗口可见时会自动收起工具栏，暂时禁止展开。切回课件后若仍无法展开，请查看「设置 → 关于 → 系统诊断」里的「白板避让」状态。
 
 **怎样用键盘切换画笔和光标？**
 
@@ -208,7 +216,7 @@ Linux 启动错误记录在 `${XDG_STATE_HOME:-$HOME/.local/state}/sidera/startu
 
 ## 从源码构建
 
-Linux 主版本使用 Rust 1.93.1 和 tiny-skia，无需 Qt。在仓库根目录执行以下命令，生成的程序位于 `rust/target/release/sidera`。
+Linux 主版本使用 Rust 1.93.1。界面和笔迹由 tiny-skia 绘制，wgpu 可用于白板图形和画面合成。构建 Rust 版无需 Qt。在仓库根目录执行以下命令，生成的程序位于 `rust/target/release/sidera`。
 
 ```sh
 cd rust
@@ -220,7 +228,7 @@ cargo test --locked
 <summary>Linux 打包、C++ 旧版与 Windows 构建</summary>
 
 - **Linux 打包。** 在 `rust/` 下按目标架构运行 [build_amd64.sh](rust/build_amd64.sh) 或 [build_aarch64.sh](rust/build_aarch64.sh)，产物位于 `rust/dist/`。容器构建需自行准备 sysroot。ARM64 交叉编译还需 `rustup target add --toolchain 1.93.1 aarch64-unknown-linux-gnu`。详见[构建脚本](rust/build_container.sh)和 [Arch 配方](rust/arch/PKGBUILD)。
-- **C++ / Qt5 旧版。** 安装 Qt5、X11、XCB、Xext 和 Xtst 开发包后，在仓库根目录执行 `make -C cpp -j"$(nproc)"`。两版共用 [WPS 加载项](wps-addin/README.md)和 `sidera` 包名，安装时会互相替换。
+- **C++ / Qt5 旧版（3.3 RC1）。** 安装 Qt5、X11、XCB、Xext 和 Xtst 开发包后，在仓库根目录执行 `make -C cpp -j"$(nproc)"`。两版共用 [WPS 加载项](wps-addin/README.md)和 `sidera` 包名，安装时会互相替换。
 - **Windows x64。** 共享 Rust 核心，覆盖层、触摸和打包使用 Windows 实现。构建步骤与验证范围见 [Windows 工作区](windows/README.md)。
 
 </details>

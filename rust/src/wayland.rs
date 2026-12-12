@@ -280,6 +280,7 @@ impl ShmFrames {
 }
 
 pub struct WlPlat {
+    gpu: RefCell<Option<crate::gpu::Presenter>>,
     compositor: CompositorState,
     layer: LayerSurface,
     conn: Connection,
@@ -295,6 +296,10 @@ pub struct WlPlat {
     pointer: RefCell<Option<ZwlrVirtualPointerV1>>,
     dirty: Cell<Option<(i32, i32, i32, i32)>>, // 脏区域包围盒（物理）x0,y0,x1,y1
     input_dirty: Cell<bool>,
+    gpu_wanted: bool,
+    backend_pref: crate::app::RenderBackend,
+    gpu_tried: Cell<bool>,
+    board: RefCell<Option<crate::gpu::BoardUniforms>>,
 }
 
 impl WlPlat {
@@ -317,9 +322,60 @@ impl WlPlat {
         let Some(back) = Pixmap::new(pw as u32, ph as u32) else { return };
         *self.back.borrow_mut() = back;
         self.dims.set((pw, ph));
+        self.apply_viewport();
+        self.ensure_gpu(pw, ph);
         // Do not clear, resize or destroy in-flight storage here. The next flush
         // replaces a released slot and submits the fully repainted new canvas.
         self.dirty.set(Some((0, 0, pw, ph)));
+    }
+
+    /// The swapchain is allocated in physical pixels. Tell the compositor to
+    /// map it onto the layer's logical size, otherwise fractional scaling makes
+    /// the overlay 1.5x/2x too large while input stays in logical coordinates.
+    fn apply_viewport(&self) {
+        let (lw, lh) = self.logical.get();
+        if lw <= 0 || lh <= 0 {
+            return;
+        }
+        let surface = self.layer.wl_surface();
+        if let Some(vp) = self.viewport.borrow().as_ref() {
+            vp.set_destination(lw, lh);
+            if surface.version() >= 3 {
+                surface.set_buffer_scale(1);
+            }
+        } else if surface.version() >= 3 {
+            surface.set_buffer_scale(self.scale.get().round() as i32);
+        }
+    }
+
+    fn ensure_gpu(&self, width: i32, height: i32) {
+        if !self.gpu_wanted || width <= 0 || height <= 0 { return; }
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            if !gpu.resize(width as u32, height as u32) {
+                log::warn!("[GPU] Wayland presenter 尺寸重建失败，回退到 tiny-skia");
+                self.gpu.borrow_mut().take();
+            } else {
+                self.apply_viewport();
+            }
+            return;
+        }
+        if self.gpu_tried.replace(true) { return; }
+        let display = self.conn.display().id().as_ptr();
+        let surface = self.layer.wl_surface().id().as_ptr();
+        match crate::gpu::wayland_presenter(display.cast(), surface.cast(), width as u32, height as u32, self.backend_pref) {
+            Ok(presenter) => {
+                let (lw, lh) = self.logical.get();
+                log::info!(
+                    "[GPU] Wayland surface buffer={}x{} logical={}x{} scale={:.3} viewport={}",
+                    width, height, lw, lh, self.scale.get(), self.viewport.borrow().is_some()
+                );
+                *self.gpu.borrow_mut() = Some(presenter);
+                self.apply_viewport();
+            }
+            Err(reason) => {
+                log::info!("[GPU] Wayland 回退到 tiny-skia：{reason}");
+            }
+        }
     }
 
     fn union_dirty(&self, x: i32, y: i32, w: i32, h: i32) {
@@ -355,6 +411,10 @@ impl Backend for WlPlat {
         let sc = self.scale.get();
         let x = ((x as f64) * sc).round() as i32;
         let y = ((y as f64) * sc).round() as i32;
+        if let Some(gpu) = self.gpu.borrow_mut().as_mut() {
+            gpu.present(pm, x, y);
+            return;
+        }
         {
             let mut back = self.back.borrow_mut();
             if back.width() != w as u32 || back.height() != h as u32 {
@@ -389,6 +449,20 @@ impl Backend for WlPlat {
         self.frames.borrow_mut().mark(x, y, pm.width() as i32, pm.height() as i32);
     }
     fn flush(&self) {
+        if self.gpu_wanted && self.gpu.borrow().is_some() {
+            let mut presenter = self.gpu.borrow_mut().take().unwrap();
+            presenter.set_board(self.board.borrow().clone());
+            if presenter.flush() {
+                *self.gpu.borrow_mut() = Some(presenter);
+            } else {
+                log::warn!("[GPU] Wayland surface 不可用，回退到 tiny-skia");
+            }
+            if self.input_dirty.replace(false) {
+                self.layer.commit();
+            }
+            self.dirty.set(None);
+            return;
+        }
         let Some((x0, y0, x1, y1)) = self.dirty.get() else {
             if self.input_dirty.replace(false) {
                 self.layer.commit();
@@ -507,6 +581,21 @@ impl Backend for WlPlat {
     }
     fn has_compositor(&self) -> bool {
         true
+    }
+    fn set_board(&self, board: Option<crate::gpu::BoardUniforms>) {
+        *self.board.borrow_mut() = board;
+    }
+    fn gpu_active(&self) -> bool {
+        self.gpu.borrow().as_ref().is_some_and(|gpu| gpu.active())
+    }
+    fn available_backends(&self) -> u8 {
+        crate::gpu::available_backends()
+    }
+    fn render_info(&self) -> String {
+        match self.gpu.borrow().as_ref() {
+            Some(gpu) => gpu.info().label(),
+            None => "CPU（tiny-skia）".into(),
+        }
     }
     fn on_configure(&self, w: i32, h: i32) {
         if w <= 0 || h <= 0 {

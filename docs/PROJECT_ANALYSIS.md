@@ -6,7 +6,7 @@
 
 星罗的 Linux 与 Windows 版本共用 Rust 库 `sidera_core`。画笔、白板、翻页、设置和 WPS 桥在共享库中实现。窗口、输入和桌面服务由各平台接入。排查问题时，先检查同一操作在不同平台上的结果，再决定从共享状态还是具体后端入手。
 
-以下说明以仓库 **3.3 Electro RC1** 的源码为准。旧版 C++ / Qt5 继续保留独立的 X11 和 Wayland 实现。历史版本的测试结果及适用环境见[审查索引](audit/README.md)。
+以下说明以仓库 **3.3 Electro 正式版**及其后的主线修正为准。旧版 C++ / Qt5 继续保留独立的 X11 和 Wayland 实现。历史版本的测试结果及适用环境见[审查索引](audit/README.md)。
 
 ## 结构与职责
 
@@ -14,7 +14,8 @@
 | --- | --- | --- |
 | 笔迹、手势与撤销 | [app.rs](../rust/src/app.rs)、[paint.rs](../rust/src/paint.rs)、[gesture.rs](../rust/src/gesture.rs) | 逻辑坐标与设备像素转换、画布尺寸、撤销范围 |
 | 白板图形与框选 | [conic.rs](../rust/src/conic.rs)、[selection.rs](../rust/src/selection.rs)、[白板底栏](../rust/src/ui/whiteboard.rs) | 逐页保存图形，提交或取消悬浮选区 |
-| 侧栏、选页与滚动 | [toolbar.rs](../rust/src/toolbar.rs)、[page_picker.rs](../rust/src/page_picker.rs)、[document_scroll.rs](../rust/src/document_scroll.rs) | 一次触摸由一个控件处理，选页预览与实际跳转分开 |
+| 侧栏与选页 | [toolbar.rs](../rust/src/toolbar.rs)、[page_picker.rs](../rust/src/page_picker.rs) | 一次触摸由一个控件处理，选页预览与实际跳转分开 |
+| 白板渲染与合成 | [gpu.rs](../rust/src/gpu.rs)、[ui.rs](../rust/src/ui.rs)、[backend.rs](../rust/src/backend.rs) | 核对实际后端、更新区域和 GPU 初始化失败后的 CPU 绘制 |
 | 按钮动作与定时更新 | [lib.rs](../rust/src/lib.rs)、[导航测试](../rust/src/navigation_tests.rs) | `Rt` 调用后端，`tick_shared` 协调放映状态、缩略图和动画 |
 | 设置、配置与外观 | [设置界面](SETTINGS_DESIGN.md)、[主题](DARK_MODE.md)、[persistence.rs](../rust/src/persistence.rs) | 临时编辑值、主题文件、主配置和原子写入 |
 | 放映状态与命令 | [wps.rs](../rust/src/wps.rs)、[加载项](../wps-addin/README.md) | 判断前台窗口、文稿、放映位置和跳页能力 |
@@ -26,8 +27,13 @@ flowchart LR
     BRIDGE <--> ROUTE
     ROUTE --> APP[画布、工具与页状态]
     APP <--> CACHE[批注与白板缓存]
-    APP --> DRAW[tiny-skia 绘制]
+    APP --> DRAW[tiny-skia 绘制笔迹和界面]
+    APP --> BOARD[白板背景与图形]
+    BOARD --> DRAW
+    BOARD --> GPU[可选 wgpu 合成]
+    DRAW --> GPU
     DRAW --> BACKEND[平台后端]
+    GPU --> BACKEND
     BACKEND --> X11[X11 / XWayland]
     BACKEND --> LAYER[layer-shell]
     BACKEND --> GNOME[GNOME 扩展]
@@ -37,6 +43,12 @@ flowchart LR
 - **Linux** 从 [main.rs](../rust/src/main.rs) 进入。[X11](../rust/src/x11.rs) 同时处理原生 X11 和 XWayland 的差异。[原生 Wayland](../rust/src/wayland.rs) 与 [GNOME 扩展](../compat/gnome-extension/README.md) 使用 [Desktop](../rust/src/desktop.rs) 管理多个输出，每个输出有自己的画布、页缓存和输入状态，共享工具设置与 WPS 事件。
 - **Windows** 由 [main.rs](../windows/src/main.rs) 驱动 Win32 消息循环，[win32.rs](../windows/src/win32.rs) 负责覆盖层、触摸、托盘和设置窗口。多屏和实机验证范围单列在 [Windows 工作区](../windows/README.md)。
 - **旧版 C++** 的 [Widget](../cpp/src/widget.cpp) 与 [WlBackend](../cpp/src/backend_wayland.cpp) 共用 [WpsBridge](../cpp/src/wps_bridge.cpp) 和 [PageCache](../cpp/src/page_cache.h)。Wayland 只处理单个输出，没有 Rust 的 GNOME 扩展路径。
+
+### 绘制路径
+
+[共享绘制逻辑](../rust/src/lib.rs)用 tiny-skia 将更新区域内的笔迹和界面绘成一张位图。启用 GPU 时，wgpu 合成该位图并绘制白板背景、网格和圆锥曲线。X11 与 layer-shell 自动选择时先尝试 OpenGL，再尝试 Vulkan。Windows 使用 D3D12 和 DirectComposition。GNOME 扩展有单独的显示路径。GPU 初始化失败时使用 CPU，开启「渲染兼容模式」并重启也能切换到 CPU。
+
+`v3.3-Electro-stable` 发布后的主线提交 `87b7b13` 修正了 GPU 白板的网格显示。没有添加坐标系或曲线时，空白板不再绘制网格。复核课堂机器时请记录具体构建和图形后端。
 
 ## 数据与生命周期
 
@@ -48,9 +60,9 @@ flowchart LR
 | 切回课件 | 清除本次白板的全部笔迹、图形和白板恢复记录，下次从第 1 页开始。按最新有效课件页码恢复批注。 |
 | 退出程序 | 批注和白板都没有跨启动恢复功能。重要内容请提前截图。 |
 
-[页缓存](../rust/src/page_cache.rs)默认按画布大小保留最多两张未压缩位图，较旧的页面无损压缩。单份缓存超过 32 MiB 或进程内所有页缓存合计超过 64 MiB 时，尝试把压缩快照写入临时目录。写入失败时优先保留内存。这些数值是触发落盘的阈值，进程还需要容纳画布、撤销记录、预览和显示缓冲。
+**「页面预览缓存」默认开启。** [页缓存](../rust/src/page_cache.rs)在内存里保留当前页前后各 3 页的原始位图，范围可在「设置 → 常规」调至每侧 1–5 页。移出范围的原始位图会尝试写入本次会话的缓存目录，失败时改在内存中压缩。已压缩和已落盘的页保留索引，见 [S05](ISSUES.md#s05--页缓存静默丢失与容量差异)。打开 WPS 选页框时，星罗还会按所选页预取相邻缩略图。
 
-**实验性「页面预览缓存」默认关闭。** 开启后会改变批注和白板的缓存策略。RC1 已复现连续翻页后旧页笔迹无法恢复，见 [S05](ISSUES.md#s05--页缓存静默丢失与容量差异)。常规白板预览和放映时查看所选页的缩略图均可在关闭该选项时使用。
+关闭该选项后，仍可查看白板和所选放映页的预览。缓存按画布大小保留最多两张未压缩位图，其余页面无损压缩。单份缓存超过 32 MiB 或进程内所有页缓存合计超过 64 MiB 时，会尝试把压缩快照写入临时目录。触发落盘的阈值不能用来估算进程占用上限，画布、撤销记录、预览和显示缓冲也需要内存。
 
 ## WPS 协议现状
 

@@ -63,6 +63,8 @@ struct WlState {
     seats: Vec<SeatDevices>,
     next_touch: i32,
     desktop: Desktop,
+    gpu_enabled: bool,
+    backend_pref: crate::app::RenderBackend,
 }
 impl WlState {
     fn surface_id(&self, surface: &wl_surface::WlSurface) -> Option<String> {
@@ -92,7 +94,8 @@ impl WlState {
         let platform = WlPlat { compositor: self.compositor.clone(), layer: layer.clone(),conn:self.conn.clone(),qh:qh.clone(),
             frames:RefCell::new(ShmFrames::new(&self.shm)),logical:Cell::new((0,0)),dims:Cell::new((0,0)),scale:Cell::new(scale),
             viewport:RefCell::new(viewport),uinput:self.uinput.clone(),back:RefCell::new(Pixmap::new(1,1).unwrap()),
-            vk:self.vk.clone(),pointer:RefCell::new(None),dirty:Cell::new(None),input_dirty:Cell::new(false) };
+            vk:self.vk.clone(),pointer:RefCell::new(None),dirty:Cell::new(None),input_dirty:Cell::new(false),
+            gpu_wanted:self.gpu_enabled,backend_pref:self.backend_pref,gpu:RefCell::new(None),gpu_tried:Cell::new(false),board:RefCell::new(None) };
         self.desktop.add(id.clone(),Box::new(platform));
         self.surfaces.push(OutputSurface {id,output,surface,fractional});
         // No input or pixels before the compositor acknowledges the layer size.
@@ -449,7 +452,8 @@ pub fn run(prepared:PreparedWayland,fonts:Fonts,icon:Option<Pixmap>,icon_big:Opt
     let mut state = WlState {registry_state,seat_state:SeatState::new(&globals,&qh),output_state:OutputState::new(&globals,&qh),
         shm,conn:conn.clone(),compositor,layer_shell,vk_manager,vp_manager,fs_manager,viewporter,
         vk:Rc::new(RefCell::new(None)),uinput:Rc::new(RefCell::new(crate::uinput::KeyInjector::new())),
-        surfaces:Vec::new(),seats:Vec::new(),next_touch:0,desktop:Desktop::new(fonts,icon,icon_big,single)};
+        surfaces:Vec::new(),seats:Vec::new(),next_touch:0,desktop:Desktop::new(fonts,icon,icon_big,single),
+        gpu_enabled:crate::gpu::requested(),backend_pref:crate::gpu::preferred_backend()};
     let mut event_loop: EventLoop<WlState> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(),event_queue).insert(handle.clone())?;
@@ -457,12 +461,9 @@ pub fn run(prepared:PreparedWayland,fonts:Fonts,icon:Option<Pixmap>,icon_big:Opt
         let frame_started = std::time::Instant::now();
         state.desktop.tick();
         let _ = state.conn.flush();
-        let interval = Duration::from_millis(16);
-        TimeoutAction::ToDuration(if state.desktop.settings_animating() {
-            interval.saturating_sub(frame_started.elapsed())
-        } else {
-            interval
-        })
+        let fast = state.desktop.needs_fast_frames() || state.desktop.settings_animating();
+        let interval = Duration::from_millis(if fast { 4 } else { 16 });
+        TimeoutAction::ToDuration(interval.saturating_sub(frame_started.elapsed()))
     })?;
     event_loop.run(None,&mut state, |_|{})?;
     Ok(())

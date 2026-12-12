@@ -26,6 +26,8 @@ sidera-gnome-install
 - `Ctrl+Shift+Escape` 紧急断开原生客户端、释放输入区域，未保存的批注会丢失。
 - `sidera-gnome-install --disable` 禁用扩展。可随后从菜单选择兼容模式。
 
+应用菜单中的「兼容模式」改变桌面入口。「设置 → 常规 → 渲染兼容模式」控制 GPU 与 CPU 的选择，需要重启星罗。GNOME 原生扩展接收 Rust 生成的像素块，切换渲染设置不会替代扩展安装。
+
 ## 实现与边界
 
 | 功能 | 路径与限制 |
@@ -37,24 +39,20 @@ sidera-gnome-install
 | 截图 | 用户点击后调用 Shell Screenshot，PNG 写到图片目录，并由 Shell 持有原生剪贴板；不申请 RemoteDesktop |
 | 锁屏/概览 | 覆盖层隐藏并取消当前输入；锁屏期间不接受绘图、截图或按键，解锁后恢复现有画布 |
 | 翻页与右键 | 联动放映时用 WPS API。未联动时可用 Shell 虚拟键盘发送 Up、Down 和 Escape，无需共享桌面授权。右键仅在物理释放、更新输入区后转发 |
-| 长页面连续滚动 | 「设置 → 实验性功能」中默认关闭。退出白板并让普通文档处于前台，按住侧栏滚轮拖动调速，松手停止。切换焦点会取消手势 |
 | 原位输入 | 支持数字、小数点、十六进制字符和小键盘。扩展只在输入开启时将按键交给星罗 |
 | 故障恢复 | 连接关闭、扩展停用或 5 秒没有客户端消息时移除全部覆盖 actor；不尝试自动重启桌面 |
 
-[滚动实现](documentWheel.js)以真实按压开始时的前台窗口为目标。原生 Wayland 窗口接收连续滚动，XWayland 窗口使用离散滚轮事件。若目标不再处于前台或无法接收滚动，请重新选中目标文档后再试。
+3.3 正式版已移除侧栏连续滚动。阅读网页或 PDF 时，切回光标，在原窗口滚动。设置面板和选页拨轮仍能接收滚轮输入。
 
 其他支持 layer-shell 的桌面可按合成器能力使用虚拟键盘、虚拟指针、截图与剪贴板。全局切换可由桌面快捷键绑定 `sidera --toggle`，[独立 Sway 测试桌面](../wayland-lab/README.md)已附此绑定。
 
 ## 本地协议 v1
 
-[扩展桥](bridge.js)与 [Rust 原生后端](../../rust/src/gnome.rs)通过 `$XDG_RUNTIME_DIR/sidera-gnome/` 下的 Unix 套接字通信，目录权限 `0700`，套接字权限 `0600`，两端核对 UID。
-
-- `bridge.sock` 服务一个原生客户端，负责画面与输入。
-- `scroll.sock` 用于 [Mutter 上的兼容模式](../../rust/src/gnome_scroll.rs)。Shell 只接管两侧滚动条输入，其他输入和绘制保留在 X11 路径。原生客户端连接时，兼容滚动连接会释放。
+[扩展桥](bridge.js)与 [Rust 原生后端](../../rust/src/gnome.rs)通过 Unix 套接字 `$XDG_RUNTIME_DIR/sidera-gnome/bridge.sock` 传输画面与输入。每次服务一个原生客户端。目录权限为 `0700`，套接字权限为 `0600`，两端核对 UID。
 
 每包：4 字节大端长度（包括类型字节）、1 字节类型、负载。控制消息类型 1 为 UTF-8 JSON，最多 64 KiB；类型 2 为像素块，单包最多 1 MiB。像素块头为 8 个大端 u32：`generation, output index, full width, full height, x, y, width, height`；随后为预乘 RGBA8888。块起点按 256 对齐，边界块按剩余尺寸截断。
 
-扩展先发送 `hello(protocol=1, generation, monitors, capabilities)`。Rust 每屏发送 `begin`、像素块、`end`，再提交 `input` 点击矩形；扩展只在完整帧结束时更新图像。显示配置改变会增加 generation；两端丢弃旧版本的输入/渲染命令。`ping/state` 维持连接并更新当前全屏输出。其他控制包括截图、按键、右键、文本输入和带手势编号的滚动。兼容的 `StartShow` 按键请求需要 WPS 演示位于前台。输入事件包含逻辑屏 ID 和局部逻辑坐标。
+扩展先发送 `hello(protocol=1, generation, monitors, capabilities)`。Rust 每屏发送 `begin`、像素块、`end`，再提交 `input` 点击矩形；扩展只在完整帧结束时更新图像。显示配置改变会增加 generation；两端丢弃旧版本的输入/渲染命令。`ping/state` 维持连接并更新当前全屏输出。其他控制包括截图、按键、右键和文本输入。兼容的 `StartShow` 按键请求需要 WPS 演示位于前台。输入事件包含逻辑屏 ID 和局部逻辑坐标。
 
 ## 故障排查
 
@@ -82,7 +80,7 @@ node --test compat/gnome-extension/tests/chrome.test.mjs \
 3. 截图后粘贴到 WPS 和图片应用，确认包含原生 Wayland 窗口。
 4. 分数缩放、改变分辨率、返回有笔迹的旧页；多屏拖动工具栏、拔插投影仪后恢复。
 5. 长按 3 秒、双指/手掌、设备移除；锁屏/解锁与概览后恢复穿透。
-6. 开启长页面连续滚动，分别在 Wayland 和 XWayland 文档中测试松手停止与切换窗口后取消。
+6. 在选页框中用滚轮换页，再切回光标，检查原文档能否正常滚动。
 7. 保存需要的批注，最后验证紧急快捷键和扩展停用。
 
 <details>

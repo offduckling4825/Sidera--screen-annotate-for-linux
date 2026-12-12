@@ -13,7 +13,7 @@
 | 本地交叉构建、实际依赖和测试报告 | [打包与构建输入](../TEST_ENVIRONMENT.md#打包与构建输入) |
 | Windows x64 产物及实机验证 | [Windows 工作区](../../windows/README.md) |
 
-标签、包名和 Cargo 版本的写法可能不同。例如 RC1 的标签为 `v3.3-Electro-rc.1`，DEB 版本为 `3.3-Electro-rc.1`，Rust 清单使用 `3.3.0-Electro-rc.1`。核对时还要比对源提交与实际文件的 SHA-256。同名 ZIP 也可能来自不同版本。
+标签、包名和 Cargo 版本的写法可能不同。例如 3.3 正式版的标签为 `v3.3-Electro-stable`，DEB 版本为 `3.3-Electro-stable`，Rust 清单使用 `3.3.0-Electro-stable`。核对时还要比对源提交与实际文件的 SHA-256。同名 ZIP 也可能来自不同版本。
 
 ## 历史版本
 

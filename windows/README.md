@@ -7,15 +7,15 @@ Windows 版面向 Windows 10 / 11 x64，使用 Win32 覆盖层，与 Linux 版�
 ## 当前状态
 
 <details>
-<summary>在 PowerShell 中核对 3.3 RC1 安装包</summary>
+<summary>在 PowerShell 中核对 3.3 正式版安装包</summary>
 
-在 ZIP 所在目录运行以下命令。此处的校验值只适用于 [v3.3-Electro-rc.1](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1) 的 Windows x64 附件。其他版本可能使用相同文件名。
+在 ZIP 所在目录运行以下命令。此处的校验值只适用于 [v3.3-Electro-stable](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-stable) 的 Windows x64 附件。其他版本可能使用相同文件名。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\sidera-windows-x64.zip
 ```
 
-预期 SHA-256 为 `64ecba47beb48886bc94bd4b8124b4458dd9361460f3f3c06e45243214905028`。如不匹配，先核对下载来源和标签。
+预期 SHA-256 为 `99d2d8888dc8e41062c71c580e3b3dab1e037cb5f07e269de109eccdda76c2bb`。如不匹配，先核对下载来源和标签。
 
 </details>
 
@@ -31,6 +31,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\sidera-windows-x64.zip
 | 打开设置 | 双击托盘图标，或右键选「设置」 |
 | 切换白板 | 侧栏或托盘右键菜单 |
 | 退出 | 托盘右键菜单或 `Ctrl+Shift+Q` |
+
+默认优先使用 D3D12 和 DirectComposition 合成透明画面。遇到黑屏或闪烁时，打开「设置 → 常规 → 渲染兼容模式」，重启星罗后改用 CPU 绘制。再次关闭该选项并重启即可恢复自动选择。
 
 已实现鼠标、`WM_POINTER` 触摸、截图、系统主题、单实例、进程扫描与屏蔽、原生设置窗口、WPS 前台判断及显示几何变化后的覆盖层重建。以单屏为验收起点。**多屏与混合 DPI、真实触摸、部分输入法组合输入和 Windows 真机 WPS 联动仍需实测。** 历史 Wine 验证覆盖过字体、渲染与部分核心测试。使用方法与已知限制见[随包说明](assets/README.txt)。
 
@@ -71,11 +73,11 @@ CARGO_NET_OFFLINE=false ./build.sh
 
 ```sh
 SIDERA_RENDER_PNG='Z:\tmp\sidera-ui.png' wine dist/sidera.exe
-SIDERA_DUMP_DIB='Z:\tmp\sidera-dib.png' wine dist/sidera.exe
+SIDERA_RENDER=cpu SIDERA_DUMP_DIB='Z:\tmp\sidera-dib.png' wine dist/sidera.exe
 SIDERA_SETTINGS_SMOKE=1 wine dist/sidera.exe
 ```
 
-依次检查共享 UI 渲染、提交到 Windows 位图的结果和设置窗口的一次绘制。启动记录位于 `%TEMP%\sidera-win-startup.log`，运行日志位于 `%TEMP%\sidera-win.log`。反馈前先移除用户路径和课件信息。
+依次检查共享 UI 渲染、CPU 路径提交的 Windows 位图和设置窗口的一次绘制。DIB 导出无法验证 DirectComposition 的合成结果，GPU 画面请在 Windows 上单独核对。启动记录位于 `%TEMP%\sidera-win-startup.log`，运行日志位于 `%TEMP%\sidera-win.log`。反馈前先移除用户路径和课件信息。
 
 ## Windows 10 验收
 
@@ -88,6 +90,7 @@ SIDERA_SETTINGS_SMOKE=1 wine dist/sidera.exe
 首次启动可能下载系统镜像并自动安装。浏览器打开 <http://127.0.0.1:8006>，或使用测试机的 RDP。脚本将 `dist/` 共享给来宾系统，可从共享盘复制完整 ZIP，解压后按[启动步骤](#当前状态)验证。默认持久盘目录为 `$HOME/win10`，可用 `SIDERA_WIN10_STORAGE` 指定其他位置。
 
 - 单屏先测透明叠加、穿透、画笔与白板，再切换分辨率和缩放。
+- 分别检查默认渲染和兼容模式。记录显卡、驱动和实际后端，核对首次显示、透明区域、白板底色、添加及移除坐标系后的网格和圆锥曲线。
 - 在测试课件中依次试放映、页内动画、跨页返回、预览跳页和结束放映。切到其他窗口后确认按钮不会误操作后台课件。
 - 记录系统版本、屏幕布局、缩放、输入设备与 WPS 版本。虚拟机无法覆盖的触摸与混合 DPI 项单独记录。
 
@@ -107,7 +110,8 @@ Windows 端使用 Rust 与 quick-xml 合并 `%APPDATA%\kingsoft\wps\jsaddons\pub
 
 ## Windows 覆盖层结构
 
-- **显示窗口**采用分层置顶窗口和 `WS_EX_TRANSPARENT`，通过 `UpdateLayeredWindowIndirect` 显示逐像素透明的位图。
+- **GPU 显示窗口**使用独立的 `WS_EX_NOREDIRECTIONBITMAP` 窗口。wgpu 通过 D3D12 和 DirectComposition 合成，白板背景、网格和圆锥曲线由着色器绘制。首帧成功提交后才显示 GPU 窗口。
+- **CPU 显示窗口**保留分层置顶窗口和 `WS_EX_TRANSPARENT`。启用兼容模式、GPU 初始化失败或合成表面失效时，使用 tiny-skia 绘制，通过 `UpdateLayeredWindowIndirect` 显示逐像素透明的位图。
 - **输入窗口**由 `SetWindowRgn` 控制命中范围。光标模式只响应工具栏和弹窗，书写时接收画布输入。
 - **显示变化**触发窗口与缓冲区重建。后端使用虚拟桌面边界和一套缩放系数，需单独验证不同 DPI 的显示器组合。
 

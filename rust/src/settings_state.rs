@@ -87,8 +87,6 @@ pub fn ease(start: i64, duration: i64) -> f32 {
 #[derive(Default)]
 pub struct State {
     #[cfg(unix)]
-    pub(crate) scroll_access: crate::linux_scroll::ScrollAccess,
-    #[cfg(unix)]
     pub(crate) window: Option<std::rc::Rc<crate::settings_window::Window>>,
     #[cfg(windows)]
     pub native_size: Option<(i32, i32)>,

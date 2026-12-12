@@ -9,7 +9,7 @@ use crate::page_cache::PageCache;
 use tiny_skia::{Color, Pixmap};
 
 // ---------------- 常量（与原 C++ app.h 对齐） ----------------
-pub const VERSION: &str = "3.3-Electro-rc.1";
+pub const VERSION: &str = "3.3-Electro-stable";
 // 侧边栏基准尺寸（与 C++ 版对齐：56/34/24/19；可在设置里用「侧边栏大小」缩放）
 pub const SB_BASE_W: f64 = 56.0;
 pub const SB_BASE_BTN: f64 = 44.0;
@@ -73,6 +73,31 @@ pub fn clone_pixmap(p: &Pixmap) -> Pixmap {
     let mut n = Pixmap::new(p.width(), p.height()).expect("pixmap");
     n.data_mut().copy_from_slice(p.data());
     n
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderBackend {
+    #[default]
+    Auto,
+    OpenGl,
+    Vulkan,
+}
+
+impl RenderBackend {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::OpenGl => "gl",
+            Self::Vulkan => "vulkan",
+        }
+    }
+    pub fn from_key(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "gl" | "opengl" | "gles" => Self::OpenGl,
+            "vulkan" | "vk" => Self::Vulkan,
+            _ => Self::Auto,
+        }
+    }
 }
 
 pub enum UndoEntry {
@@ -193,7 +218,7 @@ pub struct App {
     // 侧边栏
     pub launch: crate::launch::Launch,
     pub collapsed: bool,
-    /// Seewo Whiteboard 5 is visible: collapse the toolbar and refuse to open it.
+    /// Seewo Whiteboard 5 or Sapientia is visible: collapse the toolbar and refuse to open it.
     pub avoid_active: bool,
     pub drawing_tools: crate::toolbar::DrawingTools,
     pub tool_selector: crate::toolbar::ToolSelector,
@@ -221,11 +246,18 @@ pub struct App {
     pub sidebar_alpha: u8,
     pub fade_toolbar_during_show: bool,
     pub toolbar_icons_only: bool,
-    pub document_scroll_enabled: bool,
-    /// Experimental: keep the neighbouring pages raw in memory for fast preview.
+    /// Compatibility mode forces the tiny-skia CPU path. It is off by default;
+    /// when off, startup prefers GPU and only falls back to CPU if needed.
+    pub render_compat: bool,
+    /// wgpu backend preference. Auto tries OpenGL before Vulkan.
+    pub render_backend: RenderBackend,
+    /// Runtime-detected backends: bit 1 = Vulkan, bit 2 = OpenGL.
+    pub render_backends: std::cell::Cell<u8>,
+    /// True while the current frame is rendered through the GPU board path.
+    pub gpu_board: std::cell::Cell<bool>,
+    /// Keep the neighbouring pages raw in memory and prefetch their thumbnails.
     pub preview_cache_enabled: bool,
     pub preview_cache_pages: i32,
-    pub(crate) scroll_rail: crate::document_scroll::Rail,
     pub(crate) screenshot_feedback: crate::toolbar::ScreenshotFeedback,
     pub(crate) presentation_fade: crate::toolbar::PresentationFade,
     /// Main-thread deadline for the keyboard fallback when the add-in is too old
@@ -325,7 +357,7 @@ pub fn whiteboard_bg(sel: i32) -> Color {
 
 impl App {
     pub fn new(canvas: Pixmap, screen_w: i32, screen_h: i32) -> Self {
-        App {
+        let mut app = App {
             mode: 0,
             pen_popup_visible: false,
             eraser_popup_visible: false,
@@ -389,10 +421,12 @@ impl App {
             sidebar_alpha: DEFAULT_SIDEBAR_ALPHA,
             fade_toolbar_during_show: false,
             toolbar_icons_only: false,
-            document_scroll_enabled: false,
-            preview_cache_enabled: false,
+            render_compat: false,
+            render_backend: RenderBackend::Auto,
+            render_backends: std::cell::Cell::new(0),
+            gpu_board: std::cell::Cell::new(false),
+            preview_cache_enabled: true,
             preview_cache_pages: 3,
-            scroll_rail: Default::default(),
             screenshot_feedback: Default::default(),
             presentation_fade: Default::default(),
             wps_exit_deadline: 0,
@@ -441,7 +475,9 @@ impl App {
             screen_h,
             scale: 1.0,
             log_cleared_until: 0,
-        }
+        };
+        app.update_preview_cache_window();
+        app
     }
 
     pub fn canvas_w(&self) -> u32 {
@@ -522,13 +558,7 @@ impl App {
             && (self.wps_page_index > 0 || self.wps_page_total > 0))
     }
     pub fn sidebar_page_space(&self) -> i32 {
-        if self.sidebar_page_visible() || self.document_scroll_enabled { self.sb_page_h() + 6 } else { 0 }
-    }
-    pub(crate) fn wants_scroll_rail(&self) -> bool {
-        // Plain document reading keeps the wheel. When a WPS presentation window
-        // is in front (preparing or presenting) the rail shows pages and keys.
-        self.document_scroll_enabled && !self.whiteboard
-            && !(self.wps_debug && self.wps_connected && self.scroll_rail.ppt_foreground)
+        if self.sidebar_page_visible() { self.sb_page_h() + 6 } else { 0 }
     }
     pub(crate) fn page_preview_enabled(&self) -> bool {
         self.whiteboard || self.presentation_action == crate::ui::PresentationAction::End
@@ -609,10 +639,10 @@ impl App {
         Some((left.as_nanos() * u128::from(u8::MAX)).div_ceil(total.as_nanos()) as u8)
     }
 
-    /// Visual animations that need a frame even without input (rail morph and
-    /// the presentation fade). Sidebar/tool animations are queried separately.
+    /// Visual animations that need a frame even without input (the presentation
+    /// fade). Sidebar/tool animations are queried separately.
     pub fn animating(&self) -> bool {
-        self.scroll_rail.animating() || self.presentation_fade.animating()
+        self.presentation_fade.animating()
     }
 
     pub fn sidebar_expand_due(&self) -> bool {
@@ -1178,6 +1208,51 @@ pub fn load_startup_delay() -> u32 {
     DEFAULT_STARTUP_DELAY
 }
 
+/// Read the compatibility preference before the platform backend is created.
+/// Missing values keep the default: compatibility off, i.e. prefer GPU.
+pub fn load_render_compat() -> bool {
+    if let Ok(value) = std::env::var("SIDERA_RENDER") {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "cpu" => return true,
+            "gpu" | "vulkan" | "gl" | "opengl" | "dx12" => return false,
+            _ => (),
+        }
+    }
+    let path = config_file();
+    let legacy = dirs::home_dir().map(|home| home.join(".config/sidera/config"));
+    let content = path
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .or_else(|| legacy.and_then(|path| std::fs::read_to_string(path).ok()));
+    let Some(content) = content else { return false; };
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("renderCompat=") {
+            return value.trim() == "1";
+        }
+    }
+    // Migration from the old gpuRender switch: gpuRender=0 meant CPU only.
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("gpuRender=") {
+            return value.trim() == "0";
+        }
+    }
+    false
+}
+
+pub fn load_render_backend() -> RenderBackend {
+    let path = config_file();
+    let legacy = dirs::home_dir().map(|home| home.join(".config/sidera/config"));
+    let content = path
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .or_else(|| legacy.and_then(|path| std::fs::read_to_string(path).ok()));
+    let Some(content) = content else { return RenderBackend::Auto; };
+    for line in content.lines() {
+        if let Some(value) = line.trim().strip_prefix("renderBackend=") {
+            return RenderBackend::from_key(value);
+        }
+    }
+    RenderBackend::Auto
+}
+
 pub fn load_settings(app: &mut App) {
     load_main_settings(app);
     crate::settings_state::load_appearance(app);
@@ -1223,6 +1298,13 @@ fn parse_settings(app: &mut App, content: &str) {
     // Earlier builds stored the three eraser widths [30,60,80] by index. This
     // build prepends a 20px tier, so legacy files must shift their index once.
     let legacy_eraser_index = !content.lines().any(|line| line.trim().starts_with("configVersion="));
+    let config_version = content.lines().find_map(|line| {
+        line.trim().strip_prefix("configVersion=")?.trim().parse::<u32>().ok()
+    }).unwrap_or(0);
+    // v3 stored the old experimental default (off). Ignore that value once so
+    // existing installations pick up the new default-on page cache. A user who
+    // turns it off later writes v4 and keeps that choice.
+    let legacy_preview_cache_setting = config_version < 4;
     for line in content.lines() {
         let line = line.trim();
         let Some(eq) = line.find('=') else { continue };
@@ -1259,8 +1341,20 @@ fn parse_settings(app: &mut App, content: &str) {
             }
             "fadeToolbarDuringShow" => app.fade_toolbar_during_show = v == "1",
             "toolbarIconsOnly" => app.toolbar_icons_only = v == "1",
-            "documentScroll" => app.document_scroll_enabled = v == "1",
-            "previewCacheEnabled" => app.preview_cache_enabled = v == "1",
+            "renderCompat" => app.render_compat = v == "1",
+            "renderBackend" => app.render_backend = RenderBackend::from_key(v),
+            // Old configs used gpuRender=1 for GPU. Migrate it only when the
+            // new key is absent, so a new config always wins.
+            "gpuRender" => {
+                if !content.contains("renderCompat=") {
+                    app.render_compat = v == "0";
+                }
+            }
+            "previewCacheEnabled" => {
+                if !legacy_preview_cache_setting {
+                    app.preview_cache_enabled = v == "1";
+                }
+            }
             "previewCachePages" => {
                 if let Ok(n) = v.parse::<i32>() { app.preview_cache_pages = n.clamp(1, 5); }
             }
@@ -1307,7 +1401,7 @@ pub fn save_settings(app: &App) {
 
 fn serialize_settings(app: &App) -> String {
     format!(
-        "configVersion=3\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\ndocumentScroll={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
+        "configVersion=4\nwpsDebug={}\nwpsTestMode={}\nstartupDelay={}\nsidebarExpandMinutes={}\nsbScale={:.2}\nsidebarAlpha={}\nfadeToolbarDuringShow={}\ntoolbarIconsOnly={}\nrenderCompat={}\nrenderBackend={}\npreviewCacheEnabled={}\npreviewCachePages={}\nprocessBlock={}\neraserSize={}\nlargeTouchThreshold={}\nlargeEraseScale10={}\ntheme={}\nthemeAccent={}\n",
         1,
         1,
         app.startup_delay,
@@ -1316,7 +1410,8 @@ fn serialize_settings(app: &App) -> String {
         app.sidebar_alpha,
         u8::from(app.fade_toolbar_during_show),
         u8::from(app.toolbar_icons_only),
-        u8::from(app.document_scroll_enabled),
+        u8::from(app.render_compat),
+        app.render_backend.key(),
         u8::from(app.preview_cache_enabled),
         app.preview_cache_pages.clamp(1, 5),
         if app.process_block_enabled { 1 } else { 0 },
@@ -1672,6 +1767,45 @@ mod theme_tests {
     use crate::ui_theme::{Preference, Theme};
 
     #[test]
+    fn render_compat_is_off_by_default_and_round_trips() {
+        let make = || App::new(Pixmap::new(120, 100).unwrap(), 120, 100);
+        let mut app = make();
+        assert!(!app.render_compat);
+        assert_eq!(app.render_backend, RenderBackend::Auto);
+        app.render_compat = true;
+        app.render_backend = RenderBackend::OpenGl;
+
+        let mut loaded = make();
+        parse_settings(&mut loaded, &serialize_settings(&app));
+        assert!(loaded.render_compat);
+        assert_eq!(loaded.render_backend, RenderBackend::OpenGl);
+
+        // Old gpuRender=0 meant "GPU off", so it becomes compatibility mode.
+        let mut legacy = make();
+        parse_settings(&mut legacy, "gpuRender=0\n");
+        assert!(legacy.render_compat);
+        let mut legacy = make();
+        parse_settings(&mut legacy, "gpuRender=1\n");
+        assert!(!legacy.render_compat);
+    }
+
+    #[test]
+    fn page_cache_defaults_on_and_v3_off_is_migrated() {
+        let make = || App::new(Pixmap::new(120, 100).unwrap(), 120, 100);
+        let mut app = make();
+        assert!(app.preview_cache_enabled);
+
+        // v3 wrote the old experimental default; ignore its "off" value once.
+        parse_settings(&mut app, "configVersion=3\npreviewCacheEnabled=0\n");
+        assert!(app.preview_cache_enabled);
+
+        // A v4 config still lets the user turn it off explicitly.
+        let mut current = make();
+        parse_settings(&mut current, "configVersion=4\npreviewCacheEnabled=0\n");
+        assert!(!current.preview_cache_enabled);
+    }
+
+    #[test]
     fn preferences_round_trip_without_persisting_system_or_board_state() {
         let make = || App::new(Pixmap::new(120, 100).unwrap(), 120, 100);
         let mut legacy = make();
@@ -1708,16 +1842,13 @@ mod theme_tests {
         parse_settings(&mut app, "sidebarAlpha=123\nthemeAccent=#12AB34\n");
         assert!(!app.fade_toolbar_during_show);
         assert!(!app.toolbar_icons_only);
-        assert!(!app.document_scroll_enabled);
         for enabled in [true, false] {
             app.fade_toolbar_during_show = enabled;
             app.toolbar_icons_only = !enabled;
-            app.document_scroll_enabled = enabled;
             let mut loaded = App::new(Pixmap::new(10, 10).unwrap(), 10, 10);
             parse_settings(&mut loaded, &serialize_settings(&app));
             assert_eq!(loaded.fade_toolbar_during_show, enabled);
             assert_eq!(loaded.toolbar_icons_only, !enabled);
-            assert_eq!(loaded.document_scroll_enabled, enabled);
             assert_eq!(loaded.sidebar_alpha, 123);
             assert_eq!(loaded.theme.accent, app.theme.accent);
         }

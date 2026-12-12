@@ -2,31 +2,33 @@
 
 [本地检查](#可重复执行的代码检查) · [打包核对](#打包与构建输入) · [人工验收](#人工验收矩阵) · [记录模板](#性能目标与结果记录) · [历史审查](audit/README.md)
 
-这里按 **Rust 3.3 RC1** 的源码和工作流整理检查方法。复查某个构建时，先记录提交号、安装包哈希和实际启动入口。编译、隔离测试和课堂实机验收分别记录，同一版本换了架构或桌面也要重新核对。
+这里按 **Rust 3.3 正式版** 的源码和工作流整理检查方法。复查某个构建时，先记录提交号、安装包哈希和实际启动入口。编译、隔离测试和课堂实机验收分别记录，同一版本换了架构或桌面也要重新核对。
 
 ## 环境与支持边界
 
-2026-12-12 对 `1ab3424` 的复核覆盖了以下两类检查。Rust 在 WSL Linux 中运行，JavaScript 使用 Node.js 运行。结果仅适用于本次执行的测试集合。
+| 场景 | 现有依据 | 仍需实际操作验证 |
+| --- | --- | --- |
+| Linux Rust 核心 | [工具链](../rust/rust-toolchain.toml)固定为 1.93.1。[导航回归](../rust/src/navigation_tests.rs)覆盖白板、页码、工具栏与触摸路径 | 设备输入、实际帧率、长课稳定性 |
+| X11 / XWayland | 私有 Xvfb 可检查输入区域、窗口映射、焦点与共享内存。历史现象见[兼容修复](audit/COMPATIBILITY_2026-10-24.md) | 目标合成器的透明、点击穿透、真实触摸和多屏 |
+| 原生 Wayland | 私有 Sway 检查 layer-shell 缓冲生命周期。[测试桌面](../compat/wayland-lab/README.md)另有完整应用检查 | 具体合成器上的穿透、翻页、截图与剪贴板 |
+| GNOME Wayland | [扩展元数据](../compat/gnome-extension/metadata.json)声明 GNOME 46–50。Node 测试覆盖部分扩展逻辑 | 对应 Shell 版本的加载、启动、拖动及缩放。旧虚拟机记录仅涉及当时的 GNOME 50.1 与旧扩展 |
+| WPS 演示 | [加载项](../wps-addin/README.md)有脚本、登记和状态同步测试 | 所用 WPS 版本的放映、缩略图导出、窗口切换与断线恢复 |
+| Debian 系 amd64 / arm64 | [安装说明](../README.md#安装与开始使用)列出 3.3 正式版两个 DEB 的校验值及依赖 | 目标发行版升级、启动、自启与恢复。历史麒麟教室套件另见[专用离线工具](../tools/usb-kit/README.md) |
+| Windows x64 | [Windows 工作区](../windows/README.md)有独立构建和打包入口 | 在 Windows 上核对 D3D12 合成、CPU 回退、DPI、穿透、触摸、托盘与 WPS。Linux CI 未覆盖该平台的实机操作 |
+
+<details>
+<summary>查看 RC1 与早期版本的测试记录</summary>
+
+### 3.3 RC1 代码复核
+
+2026-12-12 对 RC1 源码 `1ab3424` 的复核覆盖了以下两类检查。Rust 在 WSL Linux 中运行，JavaScript 使用 Node.js 运行。结果仅适用于本次执行的测试集合。
 
 | 检查 | 结果 | 范围 |
 | --- | --- | --- |
 | `cd rust && cargo test --locked` | 236 项通过，18 项按配置跳过 | 默认测试集。图形协议专项见[运行方法](#可重复执行的代码检查)。 |
 | WPS 桥、状态同步和 GNOME 模块的 Node 测试 | 54 项通过 | 使用脚本与受控测试环境，真实 WPS 与 GNOME Shell 交互另行验证。 |
 
-另用共享核心复现了[开启页面预览缓存后旧页笔迹丢失](ISSUES.md#s05--页缓存静默丢失与容量差异)。常规测试集没有覆盖这个连续翻页场景。
-
-| 场景 | 现有依据 | 仍需实际操作验证 |
-| --- | --- | --- |
-| Linux Rust 核心 | [工具链](../rust/rust-toolchain.toml)固定为 1.93.1。[导航回归](../rust/src/navigation_tests.rs)覆盖白板、页码、滚动、工具栏与触摸路径 | 设备输入、实际帧率、长课稳定性 |
-| X11 / XWayland | 私有 Xvfb 可检查输入区域、窗口映射、焦点与共享内存。历史现象见[兼容修复](audit/COMPATIBILITY_2026-10-24.md) | 目标合成器的透明、点击穿透、真实触摸和多屏 |
-| 原生 Wayland | 私有 Sway 检查 layer-shell 缓冲生命周期。[测试桌面](../compat/wayland-lab/README.md)另有完整应用检查 | 具体合成器上的滚动、翻页、截图与剪贴板 |
-| GNOME Wayland | [扩展元数据](../compat/gnome-extension/metadata.json)声明 GNOME 46–50。Node 测试覆盖部分扩展逻辑 | 对应 Shell 版本的加载、启动、拖动及缩放。旧虚拟机记录仅涉及当时的 GNOME 50.1 与旧扩展 |
-| WPS 演示 | [加载项](../wps-addin/README.md)有脚本、登记和状态同步测试 | 所用 WPS 版本的放映、缩略图导出、窗口切换与断线恢复 |
-| Debian 系 amd64 / arm64 | [安装说明](../README.md#安装与开始使用)列出 RC1 两个 DEB 的校验值及依赖 | 目标发行版升级、启动、自启与恢复。历史麒麟教室套件另见[专用离线工具](../tools/usb-kit/README.md) |
-| Windows x64 | [Windows 工作区](../windows/README.md)有独立构建和打包入口 | 在 Windows 上核对 DPI、穿透、触摸、托盘与 WPS。Linux CI 未覆盖该平台的实机操作 |
-
-<details>
-<summary>查看 2026 年 10 月的历史环境与验收结果</summary>
+另用共享核心复现了[开启页面预览缓存后旧页笔迹丢失](ISSUES.md#s05--页缓存静默丢失与容量差异)。当时的常规测试集没有覆盖这个连续翻页场景。现行[页缓存](../rust/src/page_cache.rs)已保留窗口外的压缩和落盘记录，回归时按 G07 检查跨页返回。
 
 ### 小屏幕设置回归
 
@@ -88,7 +90,7 @@ python3 tools/test_rust.py --x11
 python3 tools/test_rust.py --wayland
 ```
 
-[测试包装器](../tools/test_rust.py)先用锁定依赖生成测试程序，再在隔离环境中执行。对 RC1 源码 `1ab3424`，Linux 常规测试中的 18 个默认跳过项分为三组。
+[测试包装器](../tools/test_rust.py)先用锁定依赖生成测试程序，再在隔离环境中执行。Linux 常规测试中的 18 个默认跳过项分为三组。
 
 | 组别 | 数量 | 如何核对 |
 | --- | ---: | --- |
@@ -138,8 +140,8 @@ python3 tools/run_isolated.py --timeout 180 -- \
 
 1. **本机打包。** [Rust DEB 脚本](../rust/build_deb.sh)依次查找 `rust/target/container-<架构>/<目标三元组>/release/sidera`、`rust/target/container-<架构>/release/sidera`、`rust/target/release/sidera`。ARM64 目录名用 `aarch64`。检查脚本打印的输入路径，防止打入早期容器产物。
 2. **交叉构建。** [容器脚本](../rust/build_container.sh)使用外部 `amd64-sysroot/`、匹配版本的 x86_64 Rust 工具链与 bubblewrap。ARM64 还需要 `aarch64-sysroot/`，并先运行 `rustup target add --toolchain 1.93.1 aarch64-unknown-linux-gnu`。交叉产物位于 `rust/target/container-aarch64/aarch64-unknown-linux-gnu/release/`。请记录两个 sysroot 的来源、版本和校验值。
-3. **实际依赖。** [依赖脚本](../tools/deb_dependencies.py)检查 ELF 并使用 dpkg-shlibdeps 计算动态依赖，另加 WPS 登记所需的 Python 3。主机缺少库清单时可能退回固定声明，请核对打包日志并在匹配架构的 Debian / Ubuntu 上复核。仅修改 control 中的版本无法降低二进制所需的系统库版本。
-4. **发布核对。** [双架构工作流](../.github/workflows/release.yml)计划在原生运行器上执行检查，在 `ubuntu:20.04` 容器内编译和打包。[元数据脚本](../tools/release_metadata.py)检查 ELF 所需的最高 GLIBC 符号版本，上限默认为 2.31。**RC1 的 3.3 标签校验和容器版本传递还不一致**，具体限制见 [ARM64 指南](releases/ARM64.md#运行前先核对标签)。核对当次任务的报告与文件，不能假定每个发布页都附带 `BUILDINFO`。
+3. **实际依赖。** [依赖脚本](../tools/deb_dependencies.py)检查 ELF 并使用 dpkg-shlibdeps 计算动态依赖，另加 WPS 登记所需的 Python 3。主机缺少库清单时可能退回固定声明。3.3 正式版发布的两个 DEB 都将 Python 3 列在推荐依赖里。核对打包日志时也请检查成品的 `Depends` 和 `Recommends` 字段。仅修改 control 中的版本无法降低二进制所需的系统库版本。
+4. **发布核对。** [双架构工作流](../.github/workflows/release.yml)计划在原生运行器上执行检查，在 `ubuntu:20.04` 容器内编译和打包。[元数据脚本](../tools/release_metadata.py)检查 ELF 所需的最高 GLIBC 符号版本，上限默认为 2.31。**工作流接受 3.3 正式版标签，但元数据脚本的标签检查仍未覆盖 3.3。** 构建其他标签还需核对容器收到的包版本，详见 [ARM64 指南](releases/ARM64.md#运行前先核对标签)。核对当次任务的报告与文件，不能假定每个发布页都附带 `BUILDINFO`。
 
 例如，在已构建对应架构 release 程序的 amd64 测试机上，可以加本地后缀打包并只读核对。
 
@@ -147,7 +149,7 @@ python3 tools/run_isolated.py --timeout 180 -- \
 (
   set -eu
   cd rust
-  version=3.3-Electro-rc.1+local1
+  version=3.3-Electro-stable+local1
   SIDERA_VERSION="$version" bash build_deb.sh amd64
   pkg="dist/sidera_${version}_amd64.deb"
   dpkg-deb -f "$pkg" Architecture Version Depends
@@ -181,7 +183,9 @@ python3 tools/run_isolated.py --timeout 180 -- \
 
 - 进入白板，在不同页画椭圆和双曲线。清除笔迹后图形仍应保留，删除图形和退出白板分别检查。用手指移动、取消或提交框选笔迹。
 - 两侧打开选页面板，核对拨轮、缩略图和页码输入的方向。分别测试 WPS 支持与不支持缩略图导出的情况。
-- 关闭和开启「长页面连续滚动」与「页面预览缓存」。长文档滚动时松手应停止，切到放映或白板后再核对页码控件。预览缓存另记录相邻页预取与资源消耗。
+- 新配置下检查「设置 → 常规 → 页面预览缓存」默认开启，当前页前后各保留 3 页原图。分别选 1 页和 5 页，连续翻出保留范围后回到第 1 页，再关闭缓存重复一轮。检查笔迹是否完整，另记缩略图预取、磁盘占用和返回延迟。
+- 对照默认渲染与「渲染兼容模式」，每次切换后重启星罗，记录实际使用的后端。新白板应显示纯色背景，添加坐标系后再显示网格，移除后网格应消失。分别核对透明叠加、圆锥曲线、缩放与截图。
+- 在 X11 下打开希沃白板 5 或 Sapientia，检查侧栏是否自动避让。关闭白板软件，再核对侧栏能否恢复。
 - 调整侧栏尺寸、位置和放映淡化。核对首触操作、收起倒计时与恢复。用光标返回有笔迹页应展开绘图组，空页应收回。
 - 在小屏幕、高 DPI 和多屏上切换浅色、深色与跟随系统。检查文字、按钮可达性、点阵及白板背景，确认主题变化不改变已有笔迹颜色。详见[主题检查](DARK_MODE.md)。
 
@@ -200,7 +204,7 @@ python3 tools/run_isolated.py --timeout 180 -- \
 分支 / 提交 / 本地改动
 实现 / 版本 / 包 SHA-256 / 启动入口
 发行版 / 内核 / 架构 / 桌面 / 会话
-屏幕 / 缩放 / 触控型号
+屏幕 / 缩放 / 触控型号 / 显卡与驱动 / 实际渲染后端
 WPS / 加载项 / 扩展 / Portal / 剪贴板 / uinput
 用例 ID / 操作 / 预期 / 实际
 通过 / 失败 / 未执行 / 不支持 / 不适用

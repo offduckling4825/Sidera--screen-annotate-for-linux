@@ -13,8 +13,8 @@
 提交时可选用[故障报告模板](.github/ISSUE_TEMPLATE/bug_report.md)或[功能建议模板](.github/ISSUE_TEMPLATE/feature_request.md)。请描述期望结果、实际结果和最短复现步骤。回归问题尽量附最后一个可用版本。
 
 1. 在「设置 → 关于」记录版本。注明下载的安装包、架构、启动入口，或自行构建时使用的提交号。
-2. 记录操作系统、实际后端、桌面版本、显示缩放、多屏与输入设备。Linux 还请注明 X11 或 Wayland 会话。
-3. WPS 相关问题请附演示版本、联动状态、是否放映和窗口数量。翻页问题请附页面顺序和「页面预览缓存」开关状态。
+2. 记录操作系统、实际后端、桌面版本、显示缩放、多屏与输入设备。Linux 还请注明 X11 或 Wayland 会话。若画面异常，补充显卡驱动、渲染后端和「设置 → 常规 → 渲染兼容模式」的状态。切换这个开关后需重启星罗再复测。
+3. WPS 相关问题请附演示版本、联动状态、是否放映和窗口数量。翻页问题请附页面顺序、「设置 → 常规 → 页面预览缓存」开关状态和前后缓存页数。
 4. 只提交脱敏后的必要片段。请移除课件、学生信息、令牌、个人路径和无关窗口。日志位置见[教室部署指南](README.classroom.md#排查与反馈)。
 
 Debian 系统可用 `dpkg-query -W sidera` 核对安装版本，`dpkg --print-architecture` 核对系统架构，`getconf GNU_LIBC_VERSION` 查看系统库。
@@ -71,13 +71,13 @@ cd Sidera--screen-annotate-for-linux
 
 按[协作约定](AGENTS.md)使用 Conventional Commits。标题概括改动，空一行后用中文正文说明改动和原因。每个提交只解决一件事，保留作者署名与适用许可。请勿提交构建产物、系统镜像、个人配置、原始日志或密钥。
 
-按 [PR 模板](.github/pull_request_template.md)说明动机、行为变化、验证结果与平台影响。修改设置格式、加载项或扩展时，补充升级与恢复方法。[常规 CI](.github/workflows/ci.yml)在推送到 `main` 和向 `main` 提交 PR 时触发。通过检查后再合并。
+参照 [PR 模板](.github/pull_request_template.md)用 Markdown 分节写明动机、行为变化、验证结果与平台影响。列出实际运行的命令、测试环境和结果，注明尚未验证的场景。界面改动附渲染图或核对说明。修改设置格式、加载项或扩展时，补充升级与恢复方法。[常规 CI](.github/workflows/ci.yml)在推送到 `main` 和向 `main` 提交 PR 时触发。通过检查后再合并。
 
 ## 发布核对
 
 [双架构工作流](.github/workflows/release.yml)监听 `v3.3-Electro*` 标签，也可手动指定已有标签。[ARM64 补包工作流](.github/workflows/release-arm64.yml)由维护者手动触发。工作流构建的 DEB 和报告需单独核对后发布。
 
 > [!WARNING]
-> 3.3 RC1 源码中的[元数据脚本](tools/release_metadata.py)会拒绝 3.3 标签，两个工作流也没有把 `SIDERA_VERSION` 显式传入打包容器。重新构建前请核对[问题 S27](docs/ISSUES.md#s27--ci文档与元数据)及[复核步骤](docs/releases/ARM64.md)。
+> 当前[元数据脚本](tools/release_metadata.py)仍会拒绝 3.3 标签。两个工作流在宿主设置的 `SIDERA_VERSION` 没有显式传入打包容器，重建旧标签时尤其要核对包内版本。重新构建前请核对[问题 S27](docs/ISSUES.md#s27--ci文档与元数据)及[复核步骤](docs/releases/ARM64.md)。
 
 发布前比对标签、源码提交、实际包内程序、包版本、架构、系统库要求、扩展和加载项。逐项核对源码入口、适用许可、测试报告及下载文件的 SHA-256。候选版应明确标出适用范围和待验证平台，保留已发布标签的原有指向。
