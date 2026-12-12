@@ -1,67 +1,67 @@
 # Sidera 项目分析
 
-更新：2026-10-25；分支 `custom`。本页描述当前工作区；[custom.34](releases/2026-10-25-custom34.md) 包含复查修复与主题功能，提供 amd64 / ARM64；旧 custom.29 不包含这些后续修改，VMware 本地已安装的测试包仍为 custom.33。最初 2026-09-30 分析及历次版本可从 Git 历史追溯。
+[课堂演示](../README.md#界面预览) · [问题与验收](ISSUES.md) · [重构计划](REFACTOR_PLAN.md) · [测试环境](TEST_ENVIRONMENT.md) · [历史审查](audit/README.md)
 
 ## 当前结论
 
-Rust 是课堂定制功能的主要实现，支持原生 X11、GNOME 扩展、layer-shell，以及 GNOME 上的 XWayland 兼容路径。C++ 保留维护，本轮修复共享桥、缓存和 Wayland 缓冲生命周期；它没有同步 Rust 的全部课堂界面与 GNOME 原生能力。
+星罗的 Linux 与 Windows 版本共用 Rust 库 `sidera_core`。画笔、白板、翻页、设置和 WPS 桥在共享库中实现。窗口、输入和桌面服务由各平台接入。排查问题时，先检查同一操作在不同平台上的结果，再决定从共享状态还是具体后端入手。
 
-本轮针对旧 S01–S28 清单重新对照代码，并执行获准的隔离检查。已修复的代码缺陷与尚需硬件、真实 WPS、目标系统验证的事项分开记录；不把一次通过当作所有桌面兼容的证明。
-
-- [问题状态与剩余工作](ISSUES.md)
-- [下一步重构计划](REFACTOR_PLAN.md)
-- [测试环境及命令](TEST_ENVIRONMENT.md)
-- [浅色/深色主题与验证范围](DARK_MODE.md)
-- [本轮复查证据](audit/REVIEW_2026-10-24.md)
-- [历次记录索引](audit/README.md)
+以下说明以仓库 **3.3 Electro RC1** 的源码为准。旧版 C++ / Qt5 继续保留独立的 X11 和 Wayland 实现。历史版本的测试结果及适用环境见[审查索引](audit/README.md)。
 
 ## 结构与职责
 
-| 部分 | 当前职责 | 维护边界 |
+| 要查的问题 | 从这里读起 | 重点 |
 | --- | --- | --- |
-| Rust App / main / toolbar / UI | 画布、白板、工具、触摸交互、课堂界面与动作路由 | main 仍承担较多控制逻辑，后续按状态边界拆分 |
-| Rust Desktop | GNOME/layer-shell 的逐屏画布、工具同步和共享 WPS | 混合 DPI、真实热插拔仍需实机验收 |
-| Rust X11 / Wayland / GNOME | 窗口、输入区域、协议、显示提交和能力反馈 | GNOME 扩展与 XWayland 是不同路径 |
-| Rust page_cache / persistence / instance | 无损压缩页缓存、原子替换、单实例锁与唤醒 | 临时缓存不是退出后的文档保存 |
-| Rust WPS / bridge_http | 放映快照、命令队列、有界 HTTP、加载项登记 | 保留旧 GET 协议；尚无完整客户端认证 |
-| Rust portal / clipboard | 有界截图请求、持久剪贴板服务 | 真实粘贴和各桌面 Portal 仍需验证 |
-| C++ WpsBridge / PageCache | X11 与 Wayland 共用桥、登记和缓存规则 | UI、输入与部分放映状态仍分别实现 |
-| C++ Widget / WlBackend | Qt X11 与裸 layer-shell 显示、交互 | 单输出 Wayland；不支持 GNOME 扩展 |
-| WPS 加载项 | 状态快照、API 翻页、当前页开始、绝对跳页 | 新功能以 Rust 侧支持为准；模拟 API 不能代替真实 WPS |
-| compat | GNOME 扩展、可切换 Sway 测试桌面、特定 Xwayland 回补 | 系统补丁只适用于其明确记录的版本 |
+| 笔迹、手势与撤销 | [app.rs](../rust/src/app.rs)、[paint.rs](../rust/src/paint.rs)、[gesture.rs](../rust/src/gesture.rs) | 逻辑坐标与设备像素转换、画布尺寸、撤销范围 |
+| 白板图形与框选 | [conic.rs](../rust/src/conic.rs)、[selection.rs](../rust/src/selection.rs)、[白板底栏](../rust/src/ui/whiteboard.rs) | 逐页保存图形，提交或取消悬浮选区 |
+| 侧栏、选页与滚动 | [toolbar.rs](../rust/src/toolbar.rs)、[page_picker.rs](../rust/src/page_picker.rs)、[document_scroll.rs](../rust/src/document_scroll.rs) | 一次触摸由一个控件处理，选页预览与实际跳转分开 |
+| 按钮动作与定时更新 | [lib.rs](../rust/src/lib.rs)、[导航测试](../rust/src/navigation_tests.rs) | `Rt` 调用后端，`tick_shared` 协调放映状态、缩略图和动画 |
+| 设置、配置与外观 | [设置界面](SETTINGS_DESIGN.md)、[主题](DARK_MODE.md)、[persistence.rs](../rust/src/persistence.rs) | 临时编辑值、主题文件、主配置和原子写入 |
+| 放映状态与命令 | [wps.rs](../rust/src/wps.rs)、[加载项](../wps-addin/README.md) | 判断前台窗口、文稿、放映位置和跳页能力 |
 
 ```mermaid
 flowchart LR
-    INPUT[鼠标与触摸] --> CORE[工具与页面状态]
-    WPS[WPS 加载项] <-->|本地 HTTP 快照和命令| BRIDGE[WPS 桥]
-    BRIDGE --> CORE
-    CORE --> CACHE[压缩页缓存与临时存储]
-    CORE --> DRAW[绘图与界面]
-    DRAW --> X11[X11 / XWayland]
-    DRAW --> LAYER[layer-shell]
-    DRAW --> GNOME[GNOME 扩展]
+    INPUT[鼠标、触摸与键盘] --> ROUTE[共享事件处理]
+    ADDIN[WPS 加载项] <--> BRIDGE[本地 WPS 桥]
+    BRIDGE <--> ROUTE
+    ROUTE --> APP[画布、工具与页状态]
+    APP <--> CACHE[批注与白板缓存]
+    APP --> DRAW[tiny-skia 绘制]
+    DRAW --> BACKEND[平台后端]
+    BACKEND --> X11[X11 / XWayland]
+    BACKEND --> LAYER[layer-shell]
+    BACKEND --> GNOME[GNOME 扩展]
+    BACKEND --> WIN[Win32]
 ```
 
-C++ 只使用前两种显示路径。GNOME 扩展负责显示和受限输入转发，业务绘图仍在 Rust 中。
+- **Linux** 从 [main.rs](../rust/src/main.rs) 进入。[X11](../rust/src/x11.rs) 同时处理原生 X11 和 XWayland 的差异。[原生 Wayland](../rust/src/wayland.rs) 与 [GNOME 扩展](../compat/gnome-extension/README.md) 使用 [Desktop](../rust/src/desktop.rs) 管理多个输出，每个输出有自己的画布、页缓存和输入状态，共享工具设置与 WPS 事件。
+- **Windows** 由 [main.rs](../windows/src/main.rs) 驱动 Win32 消息循环，[win32.rs](../windows/src/win32.rs) 负责覆盖层、触摸、托盘和设置窗口。多屏和实机验证范围单列在 [Windows 工作区](../windows/README.md)。
+- **旧版 C++** 的 [Widget](../cpp/src/widget.cpp) 与 [WlBackend](../cpp/src/backend_wayland.cpp) 共用 [WpsBridge](../cpp/src/wps_bridge.cpp) 和 [PageCache](../cpp/src/page_cache.h)。Wayland 只处理单个输出，没有 Rust 的 GNOME 扩展路径。
 
 ## 数据与生命周期
 
-透明批注和白板拥有独立页缓存；白板保留 10 个可切换页面。手动切回普通模式会清除白板笔迹并把白板页码重置为 1，普通批注页缓存不受影响；外部放映变化更新透明批注状态，不能清除可见白板。程序退出后临时缓存随之释放，当前没有跨启动恢复功能。
+| 动作 | 结果 |
+| --- | --- |
+| 切到另一页 | `App::switch_page` 移交当前有笔迹的画布，接管目标页快照。换页会清空当前撤销栈。 |
+| 清空白板当前页 | 清除笔迹，保留该页坐标系或曲线。[清空恢复记录](../rust/src/clear_history.rs)只有一份，按页和模式匹配。 |
+| 打开白板 | 暂存透明批注的页码和工具状态。白板有 10 页，每页独立保存笔迹和一个图形。放映事件可更新后台课件状态。 |
+| 切回课件 | 清除本次白板的全部笔迹、图形和白板恢复记录，下次从第 1 页开始。按最新有效课件页码恢复批注。 |
+| 退出程序 | 批注和白板都没有跨启动恢复功能。重要内容请提前截图。 |
 
-页缓存不再按“20 页/2 页”静默丢弃。每份缓存以 32 MiB 压缩数据为内存预算，超出后写入私有临时目录；存储失败优先保留内存并记录错误。这不是整个进程的内存硬上限：每个输出、白板、画布、撤回和临时编解码都有额外成本。
+[页缓存](../rust/src/page_cache.rs)默认按画布大小保留最多两张未压缩位图，较旧的页面无损压缩。单份缓存超过 32 MiB 或进程内所有页缓存合计超过 64 MiB 时，尝试把压缩快照写入临时目录。写入失败时优先保留内存。这些数值是触发落盘的阈值，进程还需要容纳画布、撤销记录、预览和显示缓冲。
 
-Wayland 正在被合成器使用的存储不能改写。Rust 使用独立帧槽；C++ 在尺寸变化时保留正在显示的旧存储，提交替代画面后再按 release 回收。几何、输入区域及匹配缓冲一起更新；已有笔迹和旧页恢复时按新尺寸重采样，旧尺寸撤回记录作废。
+**实验性「页面预览缓存」默认关闭。** 开启后会改变批注和白板的缓存策略。RC1 已复现连续翻页后旧页笔迹无法恢复，见 [S05](ISSUES.md#s05--页缓存静默丢失与容量差异)。常规白板预览和放映时查看所选页的缩略图均可在关闭该选项时使用。
 
 ## WPS 协议现状
 
-仅携带状态的轮询代表联动在线，问候或静态资源访问不算。定期快照可恢复桥重启后的当前页；开始、结束、断线及白板各有独立处理。命令队列最多 8 条、有效期 1.5 秒，断线/结束/白板切换会清理待执行命令。
+[加载项脚本](../wps-addin/js/bridge.js)优先使用 WebSocket，依次可回退到 SSE 配合 HTTP 上报、HTTP 长轮询。Rust 桥通过 [HTTP 请求解析](../rust/src/bridge_http.rs)与 [WebSocket 帧处理](../rust/src/bridge_ws.rs)接入。加载静态文件或收到问候只表明服务可达。
 
-新加载项通过 `sid/seq` 标记请求流，桥拒绝同一流的重复及倒序请求；文稿标记 `deck` 用于识别可观察到的文档切换。这些字段不是认证。多个加载项窗口、旧协议客户端以及文稿标记不可用时，仍需要完整会话协议，见 S12。
+1. **确定放映来源。** 桥按 `sid` 跟踪窗口，参考有效页码和放映事件选择活动来源，忽略其他窗口的冲突快照。HTTP 上报的 `seq` 用于同一请求流去重。
+2. **选择动作。** 已联动放映通过 WPS API 翻页，等待真实页号变化后再切换批注。同页动画不换页。没有联动放映时，能否模拟按键取决于后端。
+3. **防止串页。** 绝对跳页校验文稿标记和页码范围。缩略图按文稿和页号区分。退出放映优先定向发送给放映窗口。命令反馈和重试仍缺少逐条唯一标识，详见 [S12](ISSUES.md#s12--http-会话与资源边界不足)。
 
 ## 构建与证据边界
 
-Rust 工具链固定为 1.93.1，构建锁定 Cargo.lock。C++ 可显式选择 `WITH_WAYLAND=0/1`，配置变化使旧对象失效。三个 DEB 入口从实际 ELF 生成依赖，失败时保留已有包；旧系统可运行性仍需在对应系统构建和验收。
+Rust 版本由 [工具链文件](../rust/rust-toolchain.toml)固定，构建使用 `--locked`。Linux 与 Windows 各有锁文件。常规 [CI](../.github/workflows/ci.yml) 针对推送到 `main` 和以 `main` 为目标的 PR，包含 Linux Rust、旧版 C++、加载项、扩展模块与文档检查。Windows 构建及真实课堂桌面需另行验证。
 
-当前可重复运行单元、接口、Xvfb 和私有 Sway 协议检查。GNOME 模拟模块测试不等于 Shell 交互验证。CI 已配置 custom/main 触发，但本地通过不代表远程 CI 已执行。
-
-仍待建立可校验的低 ABI rootfs、原生 ARM64 验证、教室触屏/多屏及长课性能记录。学校报告是银河麒麟 V10 SP1 / Phytium ARM64 / UKUI X11 / glibc 2.31；当前 Ubuntu 26.04 amd64 制品不能直接用于该机器。Ubuntu 24.04 也没有完成安装启动验收。
+[双架构 DEB 工作流](../.github/workflows/release.yml)在两种原生架构的运行器上测试，在 Ubuntu 20.04 容器内编译。当前标签校验和版本传递仍有[已知问题](ISSUES.md#s27--ci文档与元数据)。安装时以[所选发行包](../README.md#安装与开始使用)的实际架构和依赖为准，部署前按[教室指南](../README.classroom.md)核对触控、投影、放映与桌面权限。

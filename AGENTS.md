@@ -9,10 +9,10 @@
   - `perf/<slug>` 性能
   - `docs/<slug>` 文档
   - `chore/<slug>` 构建、CI、依赖与杂务
-  - `sync/upstream-YYYYMMDD` 同步上游
+  - `sync/upstream-YYYYMMDD` 供派生仓库同步主线
 - 所有改动一律通过 Pull Request 合并，包括维护者本人。PR 的目标分支只能是 `main`。
 - 合并使用 Squash and merge，保持 `main` 线性历史；合并后删除源分支。
-- 不保留 `custom`、`pr8-core` 等长期或临时分支。上游同步走 `sync/` 分支的 PR，不直接推送。
+- 不保留 `custom`、`pr8-core` 等长期或临时分支。派生仓库同步主线时仍走 `sync/` 分支的 PR，不直接推送到 `main`。
 - 发布只在 `main` 上打 tag，由 CI 构建；安装包不提交进仓库。
 
 ## PR 要求
@@ -24,7 +24,7 @@
 ## 提交
 
 - 使用 Conventional Commits：`feat`、`fix`、`perf`、`refactor`、`docs`、`chore`、`build`、`release`。
-- 中文正文，一个提交只做一件事，不混入无关格式化、版本号或打包产物。
+- 每次提交都写标题和正文。标题概括改动，空一行后用中文简述改了什么、为什么改。一个提交只做一件事，不混入无关格式化、版本号或打包产物。
 - 版本号只在发布 PR 中统一修改（Cargo、打包脚本、README、CI、CHANGELOG 保持一致）。
 
 ## 教室触屏界面
@@ -40,3 +40,5 @@
 - 界面改动用 `cargo run --example render_ui -- <目录>` 核对渲染，不靠肉眼在桌面上反复试。
 - 优先增量编译，只构建本次需要的目标。已有安装包与当前源码、目标架构和构建配置一致时，直接复用。
 - 验证聚焦本次改动，避免重复打包和全量重测。常规安装确认一次安装结果和版本即可，出现异常时再针对性排查。
+
+文档入口见[文档目录](docs/README.md)。需要核对版本、链接、预览或历史记录时，可参阅[文档维护说明](CONTRIBUTING.md#文档维护)。

@@ -1,8 +1,8 @@
 # WPS 从当前页开始放映
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · 这里记录 `custom.8` 引入「当页开始」的过程。检查当前 WPS 版本能否使用该命令，请看[按钮与页码状态](../../wps-addin/README.md#按钮与页码状态)。
 
-日期：2026-10-24。分支 `custom`。用户要求点击绿色“开始放映”时，从当前正在查看的幻灯片开始。本轮保留由用户操作测试的约定，没有执行测试用例、启动 WPS / Sidera 或发送试验命令。
+日期：2026-10-24。分支 `custom`。此阶段调整了绿色「开始放映」按钮，使其从当前查看的幻灯片开始。本轮没有执行测试用例、启动 WPS / Sidera 或发送试验命令。
 
 ## 行为
 
@@ -22,7 +22,7 @@ Rust 模块与 `.7` 构建源逐文件一致，复用已编译程序；GNOME 扩
 | 已安装 WPS `js/bridge.js` | `a666696c7640565d0db48d005360214e247760df3ff2193d4d86e8fd0d639462` |
 | `/usr/bin/sidera`（与 `.7` 相同） | `9a25a3f522d4a39ac810cb606e15e3779beb30082501be972ec2ea016cc04c33` |
 
-WSL 打包记录：`/var/tmp/sidera-install-d8d04c7-68421ff3/wps-current-slide8-package.log`。VM 安装记录：`/var/tmp/sidera-current8-install.log`。`.7` 包和旧脚本 `wps-bridge-before-current8.js` 备份在 `/var/backups/sidera-compat-20261024/`。未关闭或启动用户的应用，未重新登记加载项，未提交或 push。
+WSL 打包记录：`/var/tmp/sidera-install-d8d04c7-68421ff3/wps-current-slide8-package.log`。VM 安装记录：`/var/tmp/sidera-current8-install.log`。`.7` 包和旧脚本 `wps-bridge-before-current8.js` 备份在 `/var/backups/sidera-compat-20261024/`。未关闭或启动用户的应用，未重新登记加载项，记录时尚未提交。
 
 用户验收：保存文档后退出并重新打开 WPS；在课件中选中非第一页（例如第 5 页），点击 Sidera“开始放映”，确认从该页开始，翻页与批注仍按实际页号对应。
 

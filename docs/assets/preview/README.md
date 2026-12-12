@@ -1,25 +1,33 @@
-# README 界面预览
+# 历史界面渲染与预览工具
 
-`startup.png` 展示当前启动页，其余图片保留历史版本的布局，署名统一使用公开网名。预览程序调用应用的绘制函数生成画面，并设置课堂背景、WPS 页码和启动状态。
+[当前课堂预览](../../../README.md#界面预览) · [旧首页与实机截图](../screenshots/README.md) · [文档目录](../../README.md)
 
-两张课堂图模拟的放映动作不同：浅色图显示可从当前页开始放映，深色图显示 Esc；两图的上下翻页均处于可用状态。Esc 也可出现在联动在线但没有可用开始/结束动作的场景，不能据此判断未联动。背景是模拟课件，不代表白板底色跟随主题变化。
+本目录保留历次界面设计的静态样张，可用于对照布局变化。按钮位置、图标、署名和默认值以所查版本的程序为准。当前首页的七张示例图单独保存在 [3.3 RC1 图库](../readme/3.3-rc1/)。
 
-| 图片 | 用途 |
-| --- | --- |
-| classroom.png | 浅色课堂场景、双侧工具栏与画笔面板 |
-| classroom-dark.png | 深色课堂场景，批注色块保留原色 |
-| themes-dark.png | 深色设置、启动、工具面板、页码拨轮、诊断与退出确认 |
-| toolbar-dark.png | 深色选中/禁用、拖动/按下、绘图组折叠和贴边收起 |
-| startup.png | 启动状态与主次署名 |
-| settings.png | 设置、参数与恢复默认 |
-| page-wheel.png | 页码拨轮的不同状态 |
-| startup-reveal.png | 工具栏由中心向上下展开的分帧 |
+## 生成当前代码的预览
 
-在 Linux 的 rust/ 目录可运行：
+以下命令从仓库根目录开始，在独立的临时目录中输出 PNG，不会覆盖本目录的旧图。
 
 ```sh
-cargo run --locked --example render_ui -- /tmp/sidera-preview /path/to/CJK-font.ttc
-cargo run --locked --example render_themes -- /tmp/sidera-theme-preview
+cd rust
+preview=$(mktemp -d)
+cargo run --locked --example render_ui -- "$preview/ui"
+cargo run --locked --example render_themes -- "$preview/themes" --compact
+printf '%s\n' "$preview"
 ```
 
-该程序仅生成图像，不连接桌面后端，也不能验证真实输入、帧率或兼容性。图标和源代码的归属及许可见根目录 [NOTICE](../../../NOTICE.md) 和 [LICENSES](../../../LICENSES.md)。
+- [render_ui](../../../rust/examples/render_ui.rs) 展示启动状态、拖动反馈、工具栏、选页和设置。缺少中文字形时，可在输出路径后再传一个实际存在的字体文件路径。
+- [render_themes](../../../rust/examples/render_themes.rs) 的 `--compact` 用于快速检查配色。改用 `--settings` 检查多种窗口尺寸，省略选项生成完整主题样张。
+- 预览程序使用模拟的课件状态，不启动桌面后端。首页另用了示例课件和笔迹，以上命令生成的是内置场景。触控、放映、性能和缩放仍需按[测试环境](../../TEST_ENVIRONMENT.md)实际验证。
+
+## 历史样张
+
+| 场景 | 图片 |
+| --- | --- |
+| 课堂与色板 | [浅色](classroom.png) · [深色](classroom-dark.png) |
+| 工具栏 | [按钮状态与收起](toolbar-dark.png) · [启动时展开](startup-reveal.png) |
+| 设置 | [常规尺寸](settings.png) · [小屏深色](settings-small-dark.png) · [窄屏](settings-small-narrow.png) |
+| 启动与主题 | [启动页](startup.png) · [深色主题组合](themes-dark.png) |
+| 选页 | [页码拨轮](page-wheel.png) |
+
+浅色课堂图展示「开始放映」，深色图展示 Esc。不能只凭 Esc 判断联动状态，详见[按钮与页码状态](../../../wps-addin/README.md#按钮与页码状态)。课件背景随示例变化，白板底色由用户独立选择。

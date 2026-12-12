@@ -1,6 +1,6 @@
 # 历史界面截图
 
-[返回当前界面预览](../../../README.md#界面预览) · [早期界面渲染与主题预览](../preview/README.md)
+[返回当前界面预览](../../../README.md#界面预览) · [早期界面渲染与主题预览](../preview/README.md) · [查阅历史版本](../../releases/README.md)
 
 这里保留改版前首页引用的 6 张 GitHub 附件，以及仓库中各个时期的截图。两组图片来自不同时间，按钮位置、名称和可用功能可能有差异。
 
@@ -13,4 +13,4 @@
 | 绿板 | [查看原图](https://github.com/user-attachments/assets/8b295bf4-694a-4c36-b5d4-5155b4915447) | [墨绿背景](whiteboard-green.png) |
 | 选页 | [查看原图](https://github.com/user-attachments/assets/00dcb002-66d5-4af8-962d-00e2498fe1dc) | [页码拨轮](page-picker.png) |
 
-其他历史素材包括[展开的工具栏](sidebar-expanded.png)、[收起的工具栏](sidebar-collapsed.png)和[应用图标](sidera-icon.png)。
+其他历史素材包括[展开的工具栏](sidebar-expanded.png)、[收起的工具栏](sidebar-collapsed.png)和[应用图标](sidera-icon.png)。独立图标由[图标导出脚本](../../../assets/source/README.md)维护。更新首页预览时请用新的版本目录，并保留这里的原图和附件链接。

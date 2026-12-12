@@ -1,37 +1,33 @@
 # 安全政策 / Security
 
-本仓库是 Sidera 的课堂定制分支。安全问题与普通体验反馈使用不同入口，以免在公开讨论中暴露敏感信息。
+如问题涉及未授权操作、权限或敏感信息，请走私密渠道。普通安装和兼容问题请参考[反馈指南](CONTRIBUTING.md#有用的问题反馈)。
 
 ## 私密报告
 
-请使用 GitHub 的 **[Report a vulnerability](https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux/security/advisories/new)** 提交私密报告。
+如果项目已启用 GitHub 私密报告，请通过 [Report a vulnerability](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/security/advisories/new)。如果无法访问，请通过 [Issues](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 仅询问私密联系方式，切勿公开漏洞细节或原始日志。
 
-请说明受影响版本 / 提交、桌面环境、影响范围和最小复现。日志与附件请删除密码、令牌、真实课件内容和学生信息。不要在公开 Issue 发布漏洞利用细节。
-
-如果 GitHub 的私密报告入口暂时不可用，可先提交一个只询问联系方式的 Issue，**不附漏洞细节**。这是社区维护项目，目前不承诺固定响应时间、修复时限或漏洞奖励。报告流程参考 [GitHub 官方说明](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)。
+报告请包括安装包来源、版本或提交、桌面与后端、影响范围以及最小复现步骤。使用无敏感信息的测试文档。删除个人路径、密码、令牌、真实课件和学生信息。项目由社区维护，目前没有固定的响应时限、修复期限或漏洞奖励承诺。
 
 ## 维护范围
 
-| 范围 | 处理方式 |
+| 涉及的版本或组件 | 报告时请注明 |
 | --- | --- |
-| `custom` 分支及最新 custom 预发布 | 当前接收问题、优先核实并改进 |
-| 较早 custom 包 | 请先说明能否在最新版本复现；没有独立长期支持分支 |
-| 上游 C++ 2.6 / 上游发行版 | 本仓库保留来源；不宣称已完成独立安全维护 |
-| 系统图形服务器、WPS、第三方依赖 | 区分组件归属，必要时与对应上游协调 |
-
-预发布状态和可编译不等于安全审计通过。
+| 从 `main` 构建的开发版 | 提交号、平台、启动入口和是否自行修改过源码 |
+| [Sidera 发行包](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases) | 发行标签、包名、架构和下载地址。若涉及多个平台，请列出已核实的环境。 |
+| [历史定制包](docs/releases/README.md)、旧 C++ 版或学校离线套件 | 原包名与版本。请注明具体的分发来源，以便区分项目版本和衍生版本。 |
+| WPS、桌面环境和第三方组件 | 区分星罗主程序、加载项、扩展与系统组件，注明各自版本。 |
 
 ## 权限与已知边界
 
-- **桌面与输入**：Sidera 是覆盖层应用，需要接收绘图输入、模拟部分控制按键，并在用户操作时截图。请在普通桌面用户下运行，不以 root 启动应用。
-- **WPS 本地桥**：监听 `127.0.0.1:16666`。当前工作区已限制 Host/Origin、请求大小/等待、静态路径和队列，并加入同流序号；这些不是身份认证，旧客户端及多会话/命令确认仍待加固，见[问题清单 S12](docs/ISSUES.md#s12--http-会话与资源边界不足)。未发布修复不代表旧 release 已有这些限制。不要将端口转发到外部网络。
-- **GNOME 扩展**：运行于用户 GNOME Shell，使用用户运行时目录中的受限 socket，并校验同一 UID。它不是用于隔离恶意同用户进程的安全边界。实现与协议见[扩展文档](compat/gnome-extension/README.md)。
-- **按键模拟**：DEB 包安装 uinput 权限规则；可用的桌面后端可能借此注入输入。部署到多人共用设备前，应结合学校的账户和设备权限政策评估。
-- **日志与截图**：诊断可能包含用户名、文件路径与显示环境；截图可能包含桌面内容。分享前脱敏。当前页缓存可能写入受限临时目录；正常退出时清理，崩溃或断电可能留下临时文件。它不加密，也不提供重启恢复，不应当作文档保存功能。
-- **系统补丁**：`compat/xwayland-24.1.10/` 是特定 Ubuntu 环境的回补材料，不能当作跨发行版安全更新使用。
+- **桌面输入。** 以普通桌面用户运行。Linux [DEB 脚本](rust/build_deb.sh)会安装面向 `event*` 和 `uinput` 的 udev 规则，涉及输入设备读取和按键模拟。在多用户教室请评估登录账号的设备权限。
+- **进程屏蔽。** 启用后，匹配规则的进程可能被暂停。共用电脑应核对规则，关闭后确认相关程序已恢复。见[实现](rust/src/process_block.rs)。
+- **WPS 本地桥。** Rust 版通过 `127.0.0.1:16666` 与[加载项](wps-addin/README.md)通信。不要将该端口转发到外部网络。请求检查不能替代身份认证，现有边界见[问题 S12](docs/ISSUES.md#s12--http-会话与资源边界不足)。
+- **GNOME 扩展。** [原生扩展](compat/gnome-extension/README.md)运行在当前用户的 GNOME Shell 中。与主程序间的本地通信不能隔离同一用户权限下的其他进程。
+- **日志、缓存和截图。** [诊断日志](README.classroom.md#排查与反馈)可能包含课件信息和路径。批注缓存可能使用系统临时目录，实验性页面缓存还会使用用户缓存目录，Linux 默认在 `~/.cache/sidera/pages/` 下。缓存未加密，异常退出后可能残留，不能用作备份。
+- **系统回补。** [Xwayland 补丁资料](compat/xwayland-24.1.10/README.md)只适用于所列环境。系统更新请以发行版维护渠道为准。
 
 ## 下载与部署
 
-从本仓库的 [Releases](https://github.com/shi-zhe-lei/Sidera--screen-annotate-for-linux/releases) 获取包，核对架构、系统库要求和 SHA256。校验值用于核对文件一致性；本次 release 没有单独的数字签名。不要为了安装绕过依赖检查。
+按[首页安装表](README.md#安装与开始使用)选择匹配的系统和架构，核对包名、依赖和对应 SHA-256。哈希可用于核对文件内容，发布者身份和签名信息请另外核实。不要跳过依赖检查。
 
-发现涉及多个组件的问题时，请在报告中区分主程序、WPS 加载项、GNOME 扩展和系统图形栈，便于定位与协调修复。
+不同安装包可能使用不同的加载项、扩展或脚本。源码中的修复是否已进入某个包，要逐项核对标签和构建记录。

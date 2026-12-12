@@ -2,20 +2,22 @@
 
 ## 主项目：GNU GPL v3
 
-Sidera 来自 [offduckling4825/Sidera--screen-annotate-for-linux](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)，原始版权为 **Copyright (C) 2026 Carl_Jin**。本仓库保留完整 [LICENSE](LICENSE)，不把原项目或其定制版本改称 MIT 项目。
+[Sidera · 星罗](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux) 的版权声明为 **Copyright (C) 2026 Carl_Jin**。作者及贡献者见 [NOTICE.md](NOTICE.md)。
 
-原始 LICENSE 的项目声明包含“GPL v3 或以后版本”，Rust 包元数据使用 `GPL-3.0-only`；本次发布按 GNU GPL v3 条款提供，原作者的授权声明保持原样。贡献者与改动归属见 [NOTICE.md](NOTICE.md)。
+仓库 [LICENSE](LICENSE) 开头使用「GPL 第 3 版或以后版本」声明。[Rust 主程序](rust/Cargo.toml)和 [Windows 包](windows/Cargo.toml)的 Cargo 元数据均写作 `GPL-3.0-only`。这里如实列出两处表述，原始授权文本保持不变。
 
-分发此程序或修改版本时，请保留版权与许可声明，并依照 GPL 提供相应源代码。各 release 对应的 Git tag、源代码下载及构建说明与二进制一起发布。具体权利和义务以 [LICENSE](LICENSE) 与 [GNU GPL v3 官方文本](https://www.gnu.org/licenses/gpl-3.0.html) 为准。
+分发时请保留版权与许可声明，并按适用的 GPL 条款提供相应源代码。核对源码时，请使用与安装包对应的标签、提交和构建说明。许可全文见 [LICENSE](LICENSE) 与 [GNU GPL v3 官方文本](https://www.gnu.org/licenses/gpl-3.0.html)。
 
 ## MIT 与其他第三方许可
 
-“依赖采用 MIT”与“整个项目采用 MIT”不是同一件事。Rust 依赖、Wayland 协议、第三方修补材料可能各自采用 MIT、Apache、BSD 或其他许可，它们的原版权与授权仍需保留。
+依赖项和素材各有自己的许可。检查某个版本时，请以实际打包内容和对应源码为准。
 
-- Rust 依赖版本以 [Cargo.lock](rust/Cargo.lock) 为准，授权以对应 crate 的许可文件为准。
-- Wayland 协议来源及许可保留在 [protocols/](protocols/) 的文件头。
-- Xwayland 回补保留原补丁作者、来源和独立适用范围，见[回补说明](compat/xwayland-24.1.10/README.md)。
-- 本次 release 附 `THIRD_PARTY_NOTICES.md`，列出所用依赖的许可和原始许可文本；它不替换主项目的 GPL。
-- README 预览来自本仓库的绘制代码；图标沿用原标志并调整配色，不宣称重新原创。
+| 组成 | 核对位置 |
+| --- | --- |
+| Rust 依赖 | [主程序锁文件](rust/Cargo.lock)和 [Windows 锁文件](windows/Cargo.lock)记录解析的版本。具体授权查看相应版本 crate 的许可证文件。 |
+| 中文字体 | 仓库中的 Noto Sans CJK SC 附 [SIL Open Font License 1.1](rust/assets/fonts/LICENSE-OFL.txt)。[DEB 脚本](rust/build_deb.sh)在打包字体时一并安装许可文件。 |
+| Wayland 协议 | [协议 XML](protocols/) 的版权及许可段落 |
+| Xwayland 回补 | [来源、适用版本与补丁说明](compat/xwayland-24.1.10/README.md) |
+| 图标和预览 | [原始图标与导出方式](assets/source/README.md) · [界面预览来源](docs/assets/preview/README.md) |
 
-如果引入新的素材或第三方代码，请同时记录来源、版本及许可，不要仅添加一个 MIT 标记覆盖其他作者的授权。
+部分历史发行包随附 `THIRD_PARTY_NOTICES.md`。请检查所选发行页的附件和包内文件，不能假定每个版本都提供同名附件。新增第三方代码或素材时，请同时记录来源、版本和许可。

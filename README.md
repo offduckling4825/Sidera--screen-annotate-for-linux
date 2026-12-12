@@ -6,7 +6,7 @@
 
 **在课件上圈画，切到白板推演，翻回原页接着讲。**
 
-[下载 3.3 RC1](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1) · [快速安装](#安装与开始使用) · [界面预览](#界面预览) · [教室部署](README.classroom.md)
+[下载 3.3 RC1](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1) · [快速安装](#安装与开始使用) · [界面预览](#界面预览) · [文档目录](docs/README.md)
 
 </div>
 
@@ -16,7 +16,7 @@
 
 ## 安装与开始使用
 
-下表提供上游 [`3.3-Electro-rc.1` 候选版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)的安装包。也可查看[更新记录](CHANGELOG.md)或选择[其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)。
+下表列出星罗 [`3.3-Electro-rc.1` 候选版](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases/tag/v3.3-Electro-rc.1)的安装包。也可查看[更新记录](CHANGELOG.md)或选择[其他版本](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/releases)。
 
 | 系统 | x86-64 | ARM64 |
 | --- | :---: | :---: |
@@ -41,7 +41,7 @@ sha256sum "$pkg"
 1088c9629cfeb7354a5222179374e9351c33d422b00c651bd2c319bc0aa3cda7  sidera_3.3-Electro-rc.1_arm64.deb
 ```
 
-以上两个上游 DEB 均声明依赖 `libc6 (>= 2.30)`、`libgcc-s1` 和 `python3`。其他构建请用 `dpkg-deb -f "$pkg" Architecture Depends` 检查。教室电脑还需核对图形会话与触摸设备，离线部署见 [U 盘安装与恢复](tools/usb-kit/README.md)。
+以上两个 DEB 均声明依赖 `libc6 (>= 2.30)`、`libgcc-s1` 和 `python3`。其他构建请用 `dpkg-deb -f "$pkg" Architecture Depends` 检查。批量安装前请按[教室部署指南](README.classroom.md)试装。[旧版 U 盘工具](tools/usb-kit/README.md)面向特定的 ARM64 / X11 教室，不能直接装入此处的 RC1。
 
 </details>
 
@@ -63,6 +63,7 @@ sudo apt install "./$pkg"
 
 - **圈出重点。** 再点一次画笔可换颜色和笔宽。点「撤销」回退一步，点「清空」后还能用「恢复」找回本页笔迹。
 - **回看例题。** WPS 联动且支持跳页时，点页码，拨动或输入目标页码。放映中可点缩略图或「跳转」确认。页内动画不会切走当前批注。
+- **保留批注。** 同一次放映中可翻回原页查看笔迹。开始或结束联动放映时，星罗会清空课件批注。需要留存的内容请提前截图。
 - **给课件让位。** 按住工具栏顶部或底部拖动，点顶部箭头可收起。点任一侧的画笔或页码，面板就会在这一侧打开。
 
 ### 切到白板，展开推导
@@ -84,7 +85,9 @@ sudo apt install "./$pkg"
 
 在托盘打开「设置 → 外观」，可选择浅色、深色或跟随系统，白板底色和笔迹颜色保持不变。工具栏大小可调至 50%–140%。
 
-「实验性功能」中的两个选项默认关闭。阅读长文档时，开启「长页面连续滚动」，拖动侧栏滚轮调速，松手即停。开启「页面预览缓存」后，在 WPS 放映中打开选页框，星罗会预取相邻页的缩略图。
+阅读长文档时，可在「实验性功能」开启「长页面连续滚动」，拖动侧栏滚轮调速，松手即停。
+
+RC1 授课时建议**保持「页面预览缓存」关闭**。开启后可预取相邻页缩略图，但连续翻页再返回时，[部分旧页笔迹可能丢失](docs/ISSUES.md#s05--页缓存静默丢失与容量差异)。默认关闭此项也能使用选页预览。
 
 *以上 7 张图由 RC1 的 Rust 界面绘制代码离线生成，使用示例课件、笔迹与模拟的 WPS 联动状态。[查看旧版截图](docs/assets/screenshots/README.md)*
 
@@ -127,8 +130,8 @@ cargo test --locked
 
 ## 参与项目
 
-本仓库跟踪 [Sidera 上游项目](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux)。请从 `main` 创建短分支，按[协作约定](AGENTS.md)向 `main` 提交 PR。普通问题请附上[复现信息](CONTRIBUTING.md#有用的问题反馈)，安全问题按[安全政策](SECURITY.md)私密报告。
+欢迎在 [Sidera Issues](https://github.com/offduckling4825/Sidera--screen-annotate-for-linux/issues) 反馈问题或分享课堂使用建议。报告故障时请附上[复现信息](CONTRIBUTING.md#有用的问题反馈)。安全问题请按[安全政策](SECURITY.md)私密报告。提交代码或文档时，请从 `main` 创建短分支，按[协作约定](AGENTS.md)向 `main` 提交 PR。
 
-[贡献指南](CONTRIBUTING.md) · [项目结构](docs/PROJECT_ANALYSIS.md) · [测试环境](docs/TEST_ENVIRONMENT.md) · [问题清单](docs/ISSUES.md) · [重构计划](docs/REFACTOR_PLAN.md)
+[文档目录](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [项目结构](docs/PROJECT_ANALYSIS.md) · [测试环境](docs/TEST_ENVIRONMENT.md) · [问题清单](docs/ISSUES.md) · [重构计划](docs/REFACTOR_PLAN.md)
 
-原作者 **Carl_Jin**，贡献者 **Gary_6Stones**、**ofkuyu**。项目沿用 [GNU GPL v3](LICENSE) · [第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md) · [开发计划](TODO.md)
+项目作者 **Carl_Jin**，贡献者 **Gary_6Stones**、**ofkuyu**。项目沿用 [GNU GPL v3](LICENSE) · [第三方许可](LICENSES.md) · [作者与致谢](NOTICE.md) · [开发计划](TODO.md)

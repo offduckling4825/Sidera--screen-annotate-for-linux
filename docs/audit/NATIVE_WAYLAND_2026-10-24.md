@@ -1,8 +1,8 @@
 # 原生 Wayland 基础适配与可切换测试环境
 
-> 历史阶段记录：以下版本、安装状态、测试限制与“未提交”等表述仅指当时。当前代码和隔离检查见 [最新复查](REVIEW_2026-10-24.md)，当前使用规则见 [教室指南](../../README.classroom.md)。
+> **[历史审查](README.md)** · 这里记录 Sway 上的早期 layer-shell 测试。复现协议检查请看[Wayland 测试桌面](../../compat/wayland-lab/README.md)，GNOME Wayland 请看[原生扩展](../../compat/gnome-extension/README.md)。
 
-本文件记录 `.3` 的历史验证。后续 `.5` 增加 GNOME 原生扩展、多屏、触摸取消、笔迹保留和截图/剪贴板，见 [本次实施与安装记录](GNOME_NATIVE_2026-10-24.md)；新增路径尚待用户交互验收。
+本文件记录 `.3` 的历史验证。后续 `.5` 增加 GNOME 原生扩展、多屏、触摸取消、笔迹保留和截图/剪贴板，见 [该阶段的实施与安装记录](GNOME_NATIVE_2026-10-24.md)；新增路径当时尚待实机验收。
 
 日期：2026-10-24；分支：`custom`，在此前 GNOME/XWayland 修复工作区上继续，未提交或推送。
 
