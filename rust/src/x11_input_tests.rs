@@ -95,6 +95,82 @@ impl Drop for HeldButton<'_> {
 
 #[test]
 #[ignore = "requires an isolated Xvfb server"]
+fn tool_cursor_uses_an_explicit_arrow_only_on_visible_toolbars() {
+    use x11rb::protocol::xfixes;
+    let _server = SERVER.lock().unwrap();
+    let plat = platform(false);
+    let conn = &plat.x11.conn;
+    xfixes::query_version(conn, 5, 0).unwrap().reply().unwrap();
+    let mut app = crate::app::App::new(tiny_skia::Pixmap::new(320, 240).unwrap(), 320, 240);
+    let sample = |app: &crate::app::App, x: i16| {
+        xproto::warp_pointer(conn, x11rb::NONE, plat.win, 0, 0, 0, 0, x, 100).unwrap().check().unwrap();
+        plat.set_tool_cursor(ToolCursor::at(app, Some((x.into(), 100))));
+        xfixes::get_cursor_image(conn).unwrap().reply().unwrap().cursor_image
+    };
+    let arrow = sample(&app, 20);
+    assert_ne!(plat.cursors.borrow()[&ToolCursor::Arrow], x11rb::NONE);
+    for mode in [1, 2] {
+        app.set_tool_mode(mode);
+        app.drawing_tools.settle();
+        assert_eq!(sample(&app, 20), arrow);
+        assert_eq!(sample(&app, 300), arrow);
+        app.is_drawing = true;
+        app.last_pt = (160, 100);
+        let stroke = sample(&app, 160);
+        assert_ne!(stroke, arrow);
+        {
+            let _held = HeldButton::press(&plat.x11, 1);
+            for x in [20, 160, 300] {
+                app.last_pt = (x.into(), 100);
+                assert_eq!(sample(&app, x), stroke);
+            }
+        }
+        app.is_drawing = false;
+        assert_eq!(sample(&app, 300), arrow);
+        assert_eq!(app.mode, mode);
+    }
+}
+
+#[test]
+#[ignore = "requires an isolated Xvfb server"]
+fn tool_cursor_changes_do_not_remap_or_reshape_the_input_window() {
+    let _server = SERVER.lock().unwrap();
+    let plat = platform(false);
+    let before = input_rects(&plat);
+    let _ = remap_events(&plat);
+    let pen = ToolCursor::Pen(0xff0000);
+    let eraser = ToolCursor::Eraser(80);
+    plat.set_tool_cursor(pen);
+    let first = plat.cursors.borrow()[&pen];
+    assert_ne!(first, x11rb::NONE);
+    plat.set_tool_cursor(eraser);
+    assert_ne!(plat.cursors.borrow()[&eraser], first);
+    let idle = plat.cursors.borrow()[&eraser];
+    let active = ToolCursor::Erasing { diameter: 80, accent: 0x216F62 };
+    plat.set_tool_cursor(active);
+    let pressed = plat.cursors.borrow()[&active];
+    assert_ne!(pressed, x11rb::NONE);
+    assert_ne!(pressed, idle);
+    plat.set_tool_cursor(eraser);
+    assert_eq!(plat.cursors.borrow()[&eraser], idle);
+    plat.set_tool_cursor(active);
+    assert_eq!(plat.cursors.borrow()[&active], pressed);
+    plat.set_tool_cursor(ToolCursor::Erasing { diameter: 80, accent: 0xA44260 });
+    assert!(!plat.cursors.borrow().contains_key(&active));
+    plat.set_tool_cursor(ToolCursor::Arrow);
+    plat.set_tool_cursor(pen);
+    assert_eq!(plat.cursors.borrow()[&pen], first);
+    plat.set_scale(2.0);
+    plat.set_tool_cursor(eraser);
+    assert_eq!(plat.cursors.borrow().len(), 1);
+    assert_ne!(plat.cursors.borrow()[&eraser], x11rb::NONE);
+    plat.set_tool_cursor(ToolCursor::Arrow);
+    assert_eq!(input_rects(&plat), before);
+    assert_eq!(remap_events(&plat), (0, 0));
+}
+
+#[test]
+#[ignore = "requires an isolated Xvfb server"]
 fn input_shape_round_trips_partial_empty_and_full() {
     let _server = SERVER.lock().unwrap();
     let plat = platform(false);
@@ -105,6 +181,58 @@ fn input_shape_round_trips_partial_empty_and_full() {
     plat.set_input_region(&[], true);
     assert_eq!(input_rects(&plat), vec![(0, 0, 320, 240)]);
     assert!(!plat.input_refresh_pending.get(), "ordinary X11 does not remap");
+}
+
+#[test]
+#[ignore = "requires an isolated Xvfb server"]
+fn alt_f4_is_scoped_to_the_board_even_with_a_window_manager_grab() {
+    use x11rb::protocol::Event;
+    let _server = SERVER.lock().unwrap();
+    let plat = platform(false);
+    let wm = connect_to_test_server();
+    let alt = wm.keysym_to_keycode(0xffe9);
+    let f4 = wm.key_f4;
+    assert_ne!(alt, 0);
+    assert_ne!(f4, 0);
+    let send = |key, press| {
+        let kind = if press { xproto::KEY_PRESS_EVENT } else { xproto::KEY_RELEASE_EVENT };
+        xtest::fake_input(&wm.conn, kind, key, 0, wm.root, 0, 0, 0).unwrap().check().unwrap();
+    };
+    let closes = || {
+        xproto::get_input_focus(&plat.x11.conn).unwrap().reply().unwrap();
+        let mut count = 0;
+        while let Some(ev) = plat.x11.conn.poll_for_event().unwrap() {
+            if let Event::KeyPress(e) | Event::KeyRelease(e) = &ev {
+                if plat.board_close_key(e.detail, e.state, matches!(ev, Event::KeyPress(_))) { count += 1; }
+            }
+        }
+        count
+    };
+    for occupied in [false, true] {
+        if occupied {
+            xproto::grab_key(&wm.conn, false, wm.root, ModMask::M1, f4, GrabMode::ASYNC, GrabMode::ASYNC)
+                .unwrap().check().unwrap();
+        }
+        plat.set_whiteboard_input(true);
+        plat.set_text_input(true);
+        plat.set_text_input(false);
+        assert_eq!(plat.board_keyboard.get(), occupied);
+        send(f4, true); send(f4, false);
+        assert_eq!(closes(), 0);
+        send(alt, true); send(f4, true);
+        assert_eq!(closes(), 0, "do not leak held F4 repeats to the window manager");
+        send(f4, false); send(alt, false);
+        assert_eq!(closes(), 1);
+        plat.set_whiteboard_input(false);
+        assert!(!plat.text_keyboard_grabbed.get());
+        while let Some(ev) = wm.conn.poll_for_event().unwrap() {
+            assert!(!matches!(ev, Event::KeyPress(e) if e.detail == f4));
+        }
+    }
+    send(alt, true); send(f4, true); send(f4, false); send(alt, false);
+    assert_eq!(closes(), 0);
+    assert!(std::iter::from_fn(|| wm.conn.poll_for_event().unwrap())
+        .any(|ev| matches!(ev, Event::KeyPress(e) if e.detail == f4)));
 }
 
 #[test]
@@ -282,6 +410,70 @@ fn map_transitions(x11: &X11) -> Vec<(bool, Window)> {
         }
     }
     transitions
+}
+
+#[test]
+#[ignore = "requires an isolated Xvfb server; changes the root EWMH properties"]
+fn xwayland_alt_f4_accepts_only_the_current_boards_wm_delete() {
+    use x11rb::protocol::Event;
+    let _server = SERVER.lock().unwrap();
+    let wm = connect_to_test_server();
+    let (owner, _) = wm.create_window(0, 0, 2, 2).unwrap();
+    let selection = xproto::intern_atom(&wm.conn, false, format!("WM_S{}", wm.screen_num).as_bytes())
+        .unwrap().reply().unwrap().atom;
+    xproto::set_selection_owner(&wm.conn, owner, selection, 0u32).unwrap().check().unwrap();
+    xproto::change_window_attributes(&wm.conn, wm.root,
+        &xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY))
+        .unwrap().check().unwrap();
+    let plat = split_platform();
+    plat.set_whiteboard_input(true);
+    let board = plat.board_window.get().unwrap();
+    assert!(!plat.board_keyboard.get());
+    let attrs = xproto::get_window_attributes(&wm.conn, board.id).unwrap().reply().unwrap();
+    assert!(!attrs.override_redirect);
+    assert!(shape::get_rectangles(&wm.conn, board.id, SK::INPUT).unwrap().reply().unwrap().rectangles.is_empty());
+    assert!(std::iter::from_fn(|| wm.conn.poll_for_event().unwrap()).any(|ev|
+        matches!(ev, Event::ClientMessage(e) if e.window == board.id && e.type_ == wm.net_active_window)));
+    let protocols = xproto::get_property(&wm.conn, false, board.id, board.protocols, AtomEnum::ATOM, 0, 1)
+        .unwrap().reply().unwrap();
+    assert_eq!(protocols.value32().unwrap().next(), Some(board.delete));
+    plat.set_input_region(&[], true);
+    assert!(plat.refresh_input_window(true).unwrap());
+    plat.set_whiteboard_input(true);
+    let close = xproto::ClientMessageEvent::new(32, board.id, board.protocols, [board.delete, 0, 0, 0, 0]);
+    assert!(!plat.board_close_message(&xproto::ClientMessageEvent { window: plat.win, ..close }));
+    assert!(!plat.board_close_message(&xproto::ClientMessageEvent { type_: wm.net_active_window, ..close }));
+    assert!(!plat.board_close_message(&xproto::ClientMessageEvent { format: 8, ..close }));
+    xproto::send_event(&wm.conn, false, board.id, EventMask::NO_EVENT, close).unwrap().check().unwrap();
+    xproto::get_input_focus(&plat.x11.conn).unwrap().reply().unwrap();
+    assert!(std::iter::from_fn(|| plat.x11.conn.poll_for_event().unwrap()).any(|ev|
+        matches!(ev, Event::ClientMessage(e) if plat.board_close_message(&e))));
+    plat.set_whiteboard_input(false);
+    assert!(!plat.board_close_message(&close));
+    xproto::get_input_focus(&plat.x11.conn).unwrap().reply().unwrap();
+    assert!(xproto::get_window_attributes(&wm.conn, board.id).unwrap().reply().is_err());
+    plat.set_whiteboard_input(true);
+    assert!(plat.board_window.get().is_some());
+    assert!(!plat.board_close_message(&close));
+    plat.set_whiteboard_input(false);
+}
+
+#[test]
+#[ignore = "requires an isolated Xvfb server; changes the root EWMH properties"]
+fn alt_f4_survives_remapping_the_xwayland_pointer_surface() {
+    let _server = SERVER.lock().unwrap();
+    let plat = split_platform();
+    let peer = connect_to_test_server();
+    plat.set_whiteboard_input(true);
+    plat.set_input_region(&[], true);
+    assert!(plat.refresh_input_window(true).unwrap());
+    let try_keyboard = || xproto::grab_keyboard(&peer.conn, false, peer.root, 0u32,
+        GrabMode::ASYNC, GrabMode::ASYNC).unwrap().reply().unwrap().status;
+    assert_eq!(try_keyboard(), xproto::GrabStatus::ALREADY_GRABBED);
+    plat.set_whiteboard_input(false);
+    xproto::get_input_focus(&plat.x11.conn).unwrap().reply().unwrap();
+    assert_eq!(try_keyboard(), xproto::GrabStatus::SUCCESS);
+    xproto::ungrab_keyboard(&peer.conn, 0u32).unwrap().check().unwrap();
 }
 
 #[test]
